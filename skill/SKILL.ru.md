@@ -126,9 +126,11 @@ Claude Code — `.claude/skills/curskill` (симлинк на неё же). В�
 - Сессия в воркспейсе без установленного скилла его не подхватит.
 - Автовызов включён (`disable-model-invocation` нет): description должен
   сработать на «поднять агента / RC / rename / MCP».
-- Наблюдения, не проверенные документацией Cursor (07.10.2026): RC /
-  self-hosted worker не видит `~/.cursor/skills/`; чат, начатый до появления
-  скилла, его не подхватывает.
+- Уже открытый чат Remote Control хранит список скиллов со своего
+  старта. `install/update.sh` обновляет `~/.cursor/skills/curskill` и
+  `~/.claude/skills/curskill`. Команду `/curskill` показывает новый чат
+  в папке, где есть `.cursor/skills/curskill`. Замер и треды форума
+  Cursor — в [reference.ru.md](reference.ru.md#skill-visibility).
 
 ## Скрипты — вызывать, не переписывать
 

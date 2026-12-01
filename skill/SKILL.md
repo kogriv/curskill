@@ -134,9 +134,12 @@ Shared:
 - A session in a workspace where the skill is not installed will not see it.
 - Auto-invocation is on (no `disable-model-invocation`): the description
   should match "raise an agent / RC / rename / MCP".
-- Observed, not confirmed by Cursor's docs (2026-10-07): an RC /
-  self-hosted worker does not see `~/.cursor/skills/`. A chat started
-  before the skill appeared does not pick it up.
+- An already open Remote Control chat keeps the skill list from its
+  start. `install/update.sh` refreshes `~/.cursor/skills/curskill` and
+  `~/.claude/skills/curskill`. A new chat in a folder that has
+  `.cursor/skills/curskill` is what lists `/curskill`. The measurement
+  and the Cursor forum threads are in
+  [reference.md](reference.md#skill-visibility).
 
 ## Call the scripts, do not rewrite them
 
