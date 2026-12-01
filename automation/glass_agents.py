@@ -310,7 +310,7 @@ ANCHORS: dict[str, dict] = {
         # тоже плавает («environments.» / «environment:»), поэтому подстрока.
         # 26.11.2026 10:34: OCR прочитал environments как environmer.
         # «nvironment» в это слово не входит, «nviron» входит и в полную надпись.
-        "alt": (("nvironment",), ("nviron",)),
+        "alt": (("nvironment",), ("nviron",), ("earch",)),
         "zone": (740, 490, 1100, 545),
         "click": "union-center",
     },
@@ -593,6 +593,149 @@ def find_anchor(
     return cx, cy
 
 
+def _same_folder(shown: str, workspace: str) -> bool:
+    """Путь со снимка и запрошенная папка — один каталог.
+
+    Меню пишет `~/projects/replan`. Голое имя папки не считается: его легко
+    спутать с другим клоном того же репозитория.
+    """
+    text = shown.strip().strip(".,;:")
+    if not text or "/" not in text and not text.startswith("~"):
+        return False
+    if text.startswith("~"):
+        text = os.path.expanduser(text)
+    try:
+        return os.path.realpath(text) == os.path.realpath(workspace)
+    except OSError:
+        return False
+
+
+def continue_on_this_computer(
+    words: list[tuple[int, int, int, int, float, str]], workspace: str
+) -> tuple[int, int] | None:
+    """Строка This Computer в меню Continue on, если под ней эта папка.
+
+    Подпись футера «This Computer (Self-Hosted Worker)» не кликается.
+    01.12.2026, h-continue-on-104644: слово Worker там дало (896, 1025),
+    а строка меню была выше, с другим клоном `~/projects/replan`.
+    """
+    if not workspace:
+        return None
+    rows: list[tuple[int, int, int, int]] = []
+    this_boxes = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "this" and x > 500 and 800 <= y <= 1000
+    ]
+    comp_boxes = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "computer" and x > 500 and 800 <= y <= 1000
+    ]
+    for tx, ty, tw, th in this_boxes:
+        for cx, cy, cw, ch in comp_boxes:
+            if cx <= tx or abs((ty + th / 2) - (cy + ch / 2)) > 24:
+                continue
+            y_mid = (ty + cy) / 2
+            footer = any(
+                _norm_tok(t) in {"worker", "hosted", "self-hosted"}
+                and xx > 500
+                and abs(yy - y_mid) < 28
+                for xx, yy, _w, _h, _c, t in words
+            )
+            if footer:
+                continue
+            x0, y0 = min(tx, cx), min(ty, cy)
+            x1 = max(tx + tw, cx + cw)
+            y1 = max(ty + th, cy + ch)
+            rows.append((x0, y0, x1 - x0, y1 - y0))
+    skip = {"this", "computer", "cloud", "continue", "on", "a"}
+    matched: tuple[int, int] | None = None
+    saw_other_path = False
+    for x, y, w, h in rows:
+        band = [
+            (xx, yy, t)
+            for xx, yy, _w, _h, _c, t in words
+            if xx > 600 and y <= yy <= y + h + 36 and _norm_tok(t) not in skip
+        ]
+        slash_ys = [yy for _xx, yy, t in band if "/" in t or t.startswith("~")]
+        parts = [t for xx, yy, t in sorted(band) if any(abs(yy - sy) < 14 for sy in slash_ys)]
+        if not parts:
+            continue
+        if _same_folder("".join(parts), workspace):
+            matched = (x + w // 2, y + h // 2)
+        else:
+            saw_other_path = True
+    if matched:
+        return matched
+    if saw_other_path:
+        return None
+    # Меню без чужого пути и без Cloud: единственная строка уже
+    # «This Computer (Self-Hosted Worker)». Клик по This Computer, не по Worker.
+    # 01.12.2026, /tmp/curskill-bl084-20261201, снимок h-continue-on-111526.
+    if any(_norm_tok(t) == "cloud" and x > 500 and 850 <= y <= 1060 for x, y, _w, _h, _c, t in words):
+        return None
+    caps = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "this" and x > 500 and 990 <= y <= 1040
+    ]
+    for tx, ty, tw, th in caps:
+        comps = [
+            (x, y, w, h)
+            for x, y, w, h, _c, t in words
+            if _norm_tok(t) == "computer" and x > tx and abs(y - ty) < 20
+        ]
+        if not comps:
+            continue
+        cx, cy, cw, ch = comps[0]
+        x0, y0 = tx, min(ty, cy)
+        x1, y1 = cx + cw, max(ty + th, cy + ch)
+        return (x0 + x1) // 2, (y0 + y1) // 2
+    return None
+
+
+def convert_block_reason(
+    words: list[tuple[int, int, int, int, float, str]],
+) -> str | None:
+    """Отказ конвертации по экрану. Кнопки Retry и Set up Environment не точки клика.
+
+    01.12.2026: «Setting up environment» и кнопка Set up Environment на 10-й
+    секунде, «Worker Disconnected» на 20-й. Ожидание sqlite до 90 с это не лечит.
+    """
+    for x, y, _w, _h, _c, t in words:
+        if _norm_tok(t) != "disconnected" or x < 400:
+            continue
+        # Заголовок диалога «Worker Disconnected». Фраза тоста
+        # «private worker … may have disconnected» сюда не входит:
+        # между worker и disconnected там ещё несколько слов.
+        titled = False
+        for x2, y2, w2, _h2, _c2, t2 in words:
+            if _norm_tok(t2) != "worker" or abs(y2 - y) > 16:
+                continue
+            if 0 <= x - (x2 + w2) <= 40:
+                titled = True
+        if titled:
+            return "worker-disconnected"
+    for x, y, _w, _h, _c, t in words:
+        if _norm_tok(t) != "setting" or x < 400:
+            continue
+        if any(
+            _norm_tok(t2) == "environment" and abs(y2 - y) < 24 and x2 > x
+            for x2, y2, _w2, _h2, _c2, t2 in words
+        ):
+            return "setting-up-environment"
+    for x, y, _w, _h, _c, t in words:
+        if _norm_tok(t) != "set" or x < 400 or y < 800:
+            continue
+        if any(
+            _norm_tok(t2) == "environment" and abs(y2 - y) < 24 and x2 > x
+            for x2, y2, _w2, _h2, _c2, t2 in words
+        ):
+            return "set-up-environment"
+    return None
+
+
 def composer_click(
     words: list[tuple[int, int, int, int, float, str]], host: str
 ) -> tuple[int, int] | None:
@@ -757,16 +900,33 @@ def _row_token_hits(part: str, tokens: list[str]) -> bool:
 def sidebar_row_matches(
     words: list[tuple[int, int, int, int, float, str]], y: int, name: str
 ) -> bool:
-    """Имя сессии есть в словах строки сайдбара на этой Y. x>280 — не сайдбар."""
+    """Имя сессии есть в словах строки сайдбара на этой Y. x>280 — не сайдбар.
+
+    Строка узкая и обрезает хвост («Reply with only the wor»). Совпадает
+    видимый префикс имени. Одного первого слова длинного имени мало.
+    Слово дальше по имени, которого в этой строке нет, префикс не продлевает.
+    """
     parts = [p for p in _norm_tok(name).split() if len(p) >= 4]
     if not parts:
         return False
     tokens = [
         _norm_tok(t)
         for x, yy, w, h, _c, t in words
-        if x <= 280 and abs((yy + h / 2) - y) <= 18 and _norm_tok(t)
+        if x <= 280 and abs((yy + h / 2) - y) <= 18 and len(_norm_tok(t)) >= 4
     ]
-    return all(_row_token_hits(part, tokens) for part in parts)
+    if not tokens:
+        return False
+    hit = 0
+    for part in parts:
+        if not _row_token_hits(part, tokens):
+            break
+        hit += 1
+    if hit == 0:
+        return False
+    if len(parts) >= 2 and hit < 2:
+        return False
+    prefix = parts[:hit]
+    return all(_row_token_hits(tok, prefix) for tok in tokens)
 
 
 def ocr_image(path: Path) -> str:
@@ -2324,11 +2484,37 @@ def main(argv: list[str]) -> int:
             return 0
         print(pos[0], pos[1])
         return 0
+    if cmd == "convert-this-computer":
+        # convert-this-computer SHOT /ABS → «x y» строки This Computer с этой папкой.
+        # Подпись Worker в футере не возвращается. Нет строки — код 1, клика нет.
+        if len(argv) < 4:
+            print("convert-this-computer SHOT /ABS", file=sys.stderr)
+            return 2
+        pos = continue_on_this_computer(ocr_words(Path(argv[2])), argv[3])
+        if not pos:
+            print(
+                "convert-this-computer: нет строки This Computer с этой папкой",
+                file=sys.stderr,
+            )
+            return 1
+        print(pos[0], pos[1])
+        return 0
+    if cmd == "convert-blocked":
+        # convert-blocked SHOT → причина и код 0, если конвертацию надо остановить.
+        # Код 1 — такого текста нет. Координат кнопок не печатает.
+        if len(argv) < 3:
+            print("convert-blocked SHOT", file=sys.stderr)
+            return 2
+        reason = convert_block_reason(ocr_words(Path(argv[2])))
+        if not reason:
+            return 1
+        print(reason)
+        return 0
     print(
         "usage: resolve|selected|palette-ok|newest|mine|inventory|names-changed|other|busy|"
         "composer-pos|palette-open|show|created-since|handoff-ok|"
         "is-archived|archive-pos|discard-pos|menu-pos|stop-pos|anchor|convert-ok|"
-        "overlay-scan|"
+        "convert-this-computer|convert-blocked|overlay-scan|"
         "mcp-list|mcp-row-pos|mcp-toggle|mcp-done-pos|mcp-merge-json|"
         "agents-settings|agents-settings-bottom|settings-pos",
         file=sys.stderr,

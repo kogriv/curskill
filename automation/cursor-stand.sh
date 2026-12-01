@@ -1056,12 +1056,61 @@ stand_dismiss_overlays() {
 # Конвертация уже открытого локального чата → local-rc.
 # Аргументы: local_uuid (без/с bc-) workspace. Код 0 = convert-ok.
 # Общий путь для handoff и convert (13.10.2026).
+# Кэш CLI, который расширение cursor-agent-worker иначе качает само.
+# Его fetch не смотрит HTTPS_PROXY. Если имя downloads.cursor.com
+# уходит в локальную заглушку, скачивание падает, воркер новой папки
+# не встаёт, Continue on отвечает «Selected private worker is not available».
+# Публичный https://cursor.com/install называет ту же сборку. Кладём её в
+# versions/<build>/cursor-agent: расширение видит кэш и fetch не делает.
+ensure_worker_cli() {
+  local root stage ver url script proxy
+  root="$PROFILE/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/share/cursor-agent/versions"
+  proxy="${PROXY_HTTP:-}"
+  [ -n "$proxy" ] || return 0
+  script=$(curl -4 -fsS --max-time 30 -x "$proxy" https://cursor.com/install) || {
+    echo "convert: не прочитал install-скрипт CLI — кэш не обновляю" >&2
+    return 0
+  }
+  url=$(printf '%s\n' "$script" | sed -n 's/^DOWNLOAD_URL="\([^"]*\)".*/\1/p' | head -1)
+  url=${url//\$\{OS\}/linux}
+  url=${url//\$\{ARCH\}/x64}
+  ver=$(printf '%s\n' "$url" | sed -n 's|.*/lab/\([^/]*\)/linux/x64/.*|\1|p')
+  if [ -z "$ver" ] || [ -z "$url" ]; then
+    echo "convert: в install-скрипте нет сборки CLI — кэш не обновляю" >&2
+    return 0
+  fi
+  if [ -x "$root/$ver/cursor-agent" ]; then
+    return 0
+  fi
+  mkdir -p "$root"
+  echo "convert: качаю CLI $ver в кэш воркера"
+  stage=$(mktemp -d "$root/.tmp-$ver.XXXX") || return 0
+  if ! ( set -o pipefail
+    curl -4 -fL --retry 3 --retry-all-errors --max-time 900 -sS -x "$proxy" "$url" \
+      | tar --strip-components=1 -xzf - -C "$stage"
+  ); then
+    rm -rf "$stage"
+    echo "convert: CLI $ver не скачался — воркер новой папки может не встать" >&2
+    return 0
+  fi
+  if [ ! -x "$stage/cursor-agent" ]; then
+    rm -rf "$stage"
+    echo "convert: в архиве CLI нет cursor-agent" >&2
+    return 0
+  fi
+  rm -rf "$root/$ver"
+  mv "$stage" "$root/$ver"
+  sanitize_cursor_agent_launchers
+  echo "convert: CLI $ver в кэше"
+}
+
 glass_convert_to_rc() {
   local local_uuid=$1 ws=$2
   local shot pos x y i rc ok=0 uid
   uid=${local_uuid#bc-}
   [ -n "$uid" ] || return 1
   [ -n "$ws" ] || return 1
+  ensure_worker_cli
 
   shot=$(stand_dismiss_overlays h-pre-convert) || {
     echo "convert: агент ещё работает — дождись конца хода, потом convert" >&2
@@ -1093,19 +1142,25 @@ glass_convert_to_rc() {
     echo "convert: Move agent while working после футера — отказ" >&2
     return 1
   }
-  python3 "$GLASS_AGENTS" anchor "$shot" convert-self-hosted >/dev/null || {
-    echo "convert: нет convert-self-hosted (меню Continue on); см. $shot" >&2
+  # Меню Continue on: строка This Computer с этой папкой.
+  # Слово Worker в подписи футера «This Computer (Self-Hosted Worker)» не кликается
+  # (01.12.2026 тот клик был 896,1025 и увёл в Setting up environment).
+  pos=$(python3 "$GLASS_AGENTS" convert-this-computer "$shot" "$ws") || {
+    echo "convert: в меню Continue on нет This Computer для $ws — подпись Worker не жму; см. $shot" >&2
     return 1
   }
-  pos=$(handoff_anchor_xy convert-self-hosted "$shot") || return 1
   read -r x y <<<"$pos"
-  echo "convert: Self-Hosted Worker $x,$y"
+  echo "convert: This Computer $ws $x,$y"
   DISPLAY="$DISP" xdotool mousemove --sync "$x" "$y" click --clearmodifiers 1
   sleep 1.0
   shot=$(stand_dismiss_overlays h-exclude) || {
     echo "convert: Move agent while working — отказ" >&2
     return 1
   }
+  if reason=$(python3 "$GLASS_AGENTS" convert-blocked "$shot"); then
+    echo "convert: $reason — отказ, Retry и Set up Environment не жму; см. $shot" >&2
+    return 1
+  fi
   if python3 "$GLASS_AGENTS" anchor "$shot" exclude-changes >/dev/null 2>&1; then
     echo "convert: диалог uncommitted — клик Exclude Changes (не Include, не Enter)"
     pos=$(handoff_anchor_xy exclude-changes "$shot") || return 1
@@ -1128,10 +1183,14 @@ glass_convert_to_rc() {
     if [ $((i % 10)) -eq 0 ]; then
       echo "convert: ещё не local-rc (${i}s, rc=$rc)"
       sed -n '1,8p' /tmp/cursor-stand-convert-ok.txt 2>/dev/null || true
-      stand_dismiss_overlays "h-wait-$i" >/dev/null || {
+      shot=$(stand_dismiss_overlays "h-wait-$i") || {
         echo "convert: Move agent while working во время ожидания — отказ" >&2
         return 1
       }
+      if reason=$(python3 "$GLASS_AGENTS" convert-blocked "$shot"); then
+        echo "convert: $reason на ${i}s — отказ, Retry и Set up Environment не жму; см. $shot" >&2
+        return 1
+      fi
     fi
     sleep 1
   done

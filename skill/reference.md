@@ -65,6 +65,14 @@ A new session succeeded when `handoff-ok` exits 0, not when
 ## Worker not ready
 
 The text is `Selected private worker is not available` plus a Request ID.
+That sentence is not the Worker Disconnected dialog. The dialog title is
+Worker immediately followed by Disconnected, and it stops the wait. The
+sentence does not.
+
+Before the click, convert puts the agent CLI build into the stand profile
+cache through the stand proxy. The extension's own fetch does not use that
+proxy. On 2026-12-01, without the cache, the toast stayed for the whole
+wait and no worker for the new folder registered.
 
 Wait for a process from the stand profile whose `--worker-dir` is the
 handoff folder. Do not wait for a worker from `~/.config/Cursor` (that is
@@ -110,7 +118,9 @@ Three gestures, measured on Cursor 3.23. Handoff on package 3.30.14 still reache
 | Return in the folder search while Recents is visible | Environment, `/workspace` |
 | the slash `/remote-control` | Environment even with a This Computer chip (`bc-…`) |
 | the "Run on" chip → Self-Hosted Worker | picks Worker in a *new* chat, button Set up Environment |
-| footer This Computer → Continue on → Self-Hosted Worker | **local-rc** (`bc-…`) |
+| footer This Computer → Continue on → the This Computer row of this folder | **local-rc** (`bc-…`). The word Worker in the footer caption is not that row (2026-12-01, click 896,1025) |
+
+On 2026-12-01 the Continue on menu offered `This Computer ~/projects/replan` and `Cloud kogriv/replan`. The script clicked Worker in the footer caption and the screen went to Setting up environment, then Worker Disconnected. Those two phrases stop the wait at once. Retry and Set up Environment are not clicked. A This Computer row whose path is a different checkout is not clicked either. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md).
 
 An intermediate environment while `convert-ok` is still waiting is not
 a refusal. The wait is up to 90 s for `class=local-rc` plus the folder

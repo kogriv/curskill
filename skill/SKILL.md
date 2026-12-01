@@ -328,8 +328,11 @@ that picks Recents/GitHub and becomes an Environment). Do **not** call
 **Order (2026-10-13).** (1) A short first message (default READY; a
 positional text longer than 120 characters is a refusal). (2) Wait until
 the turn ends (footer plus follow-up, and not "Planning next moves").
-(3) Convert the footer to Self-Hosted Worker (`glass_convert_to_rc`,
-shared with `convert`). The folder chip is the label left of This
+(3) Convert via the footer (`glass_convert_to_rc`, shared with
+`convert`): Continue on → the This Computer row whose path is this
+folder. The word Worker in the footer caption is not a click. Worker
+Disconnected and Set up Environment stop the command. The folder chip
+is the label left of This
 Computer. The word `main` is only the branch inside that chip. A chip
 that already shows a folder name is still the chip.
 (4) `--then` / `--then-file` is the second message via `composer-send`.

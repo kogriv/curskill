@@ -32,6 +32,9 @@
 
 BL-075 стоит, пока нет машины с AMD, Intel или Wayland.
 
+BL-084 закрыт 01.12.2026: Continue on кликает строку This Computer
+запрошенной папки. Слово Worker в подписи футера кликом не считается.
+
 ## BL-067. Замер границы со справкой CLI
 
 Справка Cursor называет Remote Control и `agent worker start` одним

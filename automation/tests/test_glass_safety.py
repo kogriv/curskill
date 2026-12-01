@@ -19,6 +19,8 @@ from automation.glass_agents import (
     inventory_lines,
     settings_target_forbidden,
     composer_click,
+    continue_on_this_computer,
+    convert_block_reason,
     find_anchor,
     handoff_failure,
     load_agents,
@@ -266,6 +268,34 @@ class SidebarRowTests(unittest.TestCase):
             _w(195, 207, 13, 11, "2"),
         ]
         self.assertTrue(sidebar_row_matches(words, 211, "Ready response instruction"))
+
+    def test_cut_off_title_matches_the_prefix(self):
+        # _sidebar.png 01.12.2026: длинное READY обрезано до «Reply with only the wor».
+        words = [
+            _w(41, 207, 32, 13, "Reply"),
+            _w(76, 207, 28, 13, "with"),
+            _w(106, 207, 26, 13, "only"),
+            _w(134, 207, 20, 13, "the"),
+            _w(157, 210, 24, 13, "wor"),
+        ]
+        self.assertTrue(
+            sidebar_row_matches(
+                words, 211, "Reply with only the word READY. Do not use tools."
+            )
+        )
+
+    def test_later_word_does_not_extend_a_cut_title(self):
+        words = [
+            _w(41, 207, 32, 13, "Reply"),
+            _w(76, 207, 28, 13, "with"),
+            _w(106, 207, 26, 13, "only"),
+            _w(140, 207, 36, 13, "tools"),
+        ]
+        self.assertFalse(
+            sidebar_row_matches(
+                words, 211, "Reply with only the word READY. Do not use tools."
+            )
+        )
 
     def test_one_word_is_not_the_whole_name(self):
         words = [_w(41, 207, 36, 13, "Ready")]
@@ -578,6 +608,118 @@ class ProbeServerTests(unittest.TestCase):
                     proc.stdin.close()
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+# Слова h-continue-on-104644.png, 01.12.2026 10:46 (+07), низ экрана.
+# Старый якорь Worker в подписи футера — (896, 1025). Строка меню выше.
+_CONTINUE_ON_104644 = [
+    (704, 920, 24, 10, 97, "This"),
+    (737, 910, 56, 30, 96, "Computer"),
+    (705, 938, 95, 13, 57, "~/projects/replan"),
+    (705, 970, 33, 10, 95, "Cloud"),
+    (705, 988, 74, 13, 66, "kogrivireplan"),
+    (704, 1019, 24, 10, 95, "This"),
+    (732, 1020, 61, 12, 93, "Computer"),
+    (797, 1019, 72, 12, 60, "(Self-Hosted"),
+    (873, 1019, 47, 12, 94, "Worker)"),
+    (685, 1045, 28, 29, 97, "This"),
+    (721, 1045, 56, 29, 93, "Computer"),
+]
+
+
+class ContinueOnTests(unittest.TestCase):
+    def test_footer_worker_is_still_the_old_anchor(self):
+        self.assertEqual(find_anchor(_CONTINUE_ON_104644, "convert-self-hosted"), (896, 1025))
+
+    def test_other_clone_is_not_a_click(self):
+        self.assertIsNone(
+            continue_on_this_computer(_CONTINUE_ON_104644, "/data/pro/replan")
+        )
+
+    def test_matching_home_clone_clicks_the_menu_row(self):
+        pos = continue_on_this_computer(_CONTINUE_ON_104644, "/home/k/projects/replan")
+        self.assertEqual(pos, (748, 925))
+        self.assertNotEqual(pos, (896, 1025))
+
+    def test_split_path_tokens_still_match(self):
+        words = [
+            (704, 920, 24, 10, 97, "This"),
+            (737, 910, 56, 30, 96, "Computer"),
+            (705, 938, 40, 13, 90, "/tmp/"),
+            (750, 938, 120, 13, 90, "curskill-bl084"),
+            (873, 1019, 47, 12, 94, "Worker)"),
+        ]
+        self.assertEqual(
+            continue_on_this_computer(words, "/tmp/curskill-bl084"),
+            (748, 925),
+        )
+
+    def test_requested_path_on_the_row_is_the_click(self):
+        words = [
+            (704, 920, 24, 10, 97, "This"),
+            (737, 910, 56, 30, 96, "Computer"),
+            (705, 938, 140, 13, 90, "/tmp/curskill-bl084"),
+            (704, 1019, 24, 10, 95, "This"),
+            (732, 1020, 61, 12, 93, "Computer"),
+            (873, 1019, 47, 12, 94, "Worker)"),
+        ]
+        self.assertEqual(
+            continue_on_this_computer(words, "/tmp/curskill-bl084"),
+            (748, 925),
+        )
+
+    def test_private_worker_toast_does_not_stop_the_wait(self):
+        # h-wait-10-111945.png: «Selected private worker is not available… disconnected.»
+        words = [
+            (591, 893, 22, 12, 90, "Bad"),
+            (618, 894, 48, 12, 90, "Request"),
+            (645, 916, 41, 12, 90, "private"),
+            (690, 914, 42, 12, 90, "worker"),
+            (772, 914, 56, 12, 90, "available."),
+            (874, 914, 28, 12, 90, "have"),
+            (906, 914, 82, 12, 90, "disconnected."),
+        ]
+        self.assertIsNone(convert_block_reason(words))
+
+    def test_worker_disconnected_stops_without_a_button(self):
+        words = [
+            (590, 909, 40, 12, 90, "Worker"),
+            (639, 909, 90, 12, 90, "Disconnected"),
+            (1276, 954, 30, 12, 90, "Retry"),
+        ]
+        self.assertEqual(convert_block_reason(words), "worker-disconnected")
+
+    def test_set_up_environment_stops(self):
+        words = [
+            (592, 139, 50, 12, 90, "Setting"),
+            (668, 139, 80, 12, 90, "environment"),
+            (610, 972, 24, 12, 90, "Set"),
+            (652, 972, 80, 12, 90, "Environment"),
+        ]
+        self.assertIn(
+            convert_block_reason(words),
+            {"setting-up-environment", "set-up-environment"},
+        )
+
+    def test_plain_footer_is_not_a_block(self):
+        self.assertIsNone(convert_block_reason(_CONTINUE_ON_104644))
+
+    def test_only_this_computer_row_clicks_the_words_not_worker(self):
+        # h-continue-on-111526.png, папка без GitHub-remote.
+        words = [
+            (598, 990, 50, 9, 96, "Continue"),
+            (652, 992, 13, 7, 96, "on"),
+            (621, 1019, 24, 10, 96, "This"),
+            (649, 1020, 61, 12, 92, "Computer"),
+            (714, 1019, 29, 12, 73, "(Self-"),
+            (746, 1019, 40, 10, 73, "Hosted"),
+            (790, 1019, 47, 12, 91, "Worker)"),
+            (606, 1045, 24, 29, 95, "This"),
+            (639, 1045, 56, 29, 93, "Computer"),
+        ]
+        pos = continue_on_this_computer(words, "/tmp/curskill-bl084-20261201")
+        self.assertEqual(pos, (665, 1025))
+        self.assertNotEqual(find_anchor(words, "convert-self-hosted"), pos)
 
 
 if __name__ == "__main__":

@@ -63,6 +63,12 @@ Environment, привязанная к GitHub-репо на этой машин�
 ## Worker not ready
 
 Текст: `Selected private worker is not available` + Request ID.
+Эта фраза — не диалог Worker Disconnected. У диалога заголовок Worker
+сразу перед Disconnected, и он останавливает ожидание. Фраза — нет.
+
+Перед кликом convert кладёт сборку CLI в кэш профиля через прокси стенда.
+Fetch расширения этот прокси не берёт. 01.12.2026 без кэша тост висел всё
+ожидание, и воркер новой папки не регистрировался.
 
 Ждать процесс из профиля стенда с `--worker-dir` = папка handoff.
 Не ждать worker из `~/.config/Cursor` (это стол / эта RC-сессия оркестратора).
@@ -103,7 +109,9 @@ Escape.
 | Return в поиске папки, пока виден Recents | Environment, `/workspace` |
 | слэш `/remote-control` | Environment даже при чипе This Computer (`bc-…`) |
 | чип «Run on» → Self-Hosted Worker | выбирает Worker в *новом* чате, кнопка Set up Environment |
-| футер This Computer → Continue on → Self-Hosted Worker | **local-rc** (`bc-…`, `bc-…`) |
+| футер This Computer → Continue on → строка This Computer с этой папкой | **local-rc** (`bc-…`). Слово Worker в подписи футера — не эта строка (01.12.2026, клик 896,1025) |
+
+01.12.2026 меню Continue on показало `This Computer ~/projects/replan` и `Cloud kogriv/replan`. Скрипт кликнул Worker в подписи футера, и экран ушёл в Setting up environment, затем Worker Disconnected. Эти две надписи останавливают ожидание сразу. Retry и Set up Environment не нажимаются. Строка This Computer с другим клоном тоже не нажимается. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md).
 
 Промежуточный environment, пока `convert-ok` ещё ждёт, — не отказ.
 Ожидание до 90 с: `class=local-rc` плюс папка плюс воркер. 25.11.2026,
