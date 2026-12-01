@@ -258,8 +258,16 @@ before searching for anchors (not Manage, not Don't show again). sqlite:
 folder may show `class=environment` and `/workspace`; the stop rule is
 the row after the wait, not the row in the middle (measured 2026-11-25,
 see the handoff diagram). The slash `/remote-control` starts an
-Environment by itself. The "Run on" chip → Self-Hosted Worker is a trap
-in a new chat, not RC.
+Environment by itself. On 3.30.14 (measured 2026-12-01) handoff opens
+Run on and clicks the This Computer words of the row "This Computer
+(Self-Hosted Worker)" after the folder chip is a directory on disk. The
+Set up Environment pill next to that chip is not a click, and neither is
+the word Worker. The record may keep a `logicalEnvironment` key. It is
+local-rc when `privateWorkerType` is `my_machine`, the workspace path is
+that directory, and the worker name contains the directory. The same key
+with `workspaceRootPath=/workspace`, or without `my_machine`, is still
+the Environment trap. If that Run on row is absent, handoff falls back
+to the footer convert below.
 
 Do not rename a session whose final class is environment (`/workspace`)
 to the requested name.
@@ -325,16 +333,25 @@ the path in the picker by clicking the row (not Return in the search —
 that picks Recents/GitHub and becomes an Environment). Do **not** call
 `/remote-control`: on the builds this stand measured, including 3.23, the slash starts an Environment by itself. The same rule stands on 3.30.14.
 
-**Order (2026-10-13).** (1) A short first message (default READY; a
-positional text longer than 120 characters is a refusal). (2) Wait until
-the turn ends (footer plus follow-up, and not "Planning next moves").
-(3) Convert via the footer (`glass_convert_to_rc`, shared with
-`convert`): Continue on → the This Computer row whose path is this
-folder. The word Worker in the footer caption is not a click. Worker
-Disconnected and Set up Environment stop the command. The folder chip
-is the label left of This
-Computer. The word `main` is only the branch inside that chip. A chip
-that already shows a folder name is still the chip.
+**Order (2026-12-01).** (1) After the folder chip is this directory,
+handoff opens Run on and clicks This Computer on the row "This Computer
+(Self-Hosted Worker)". The word Worker is not the click. The Set up
+Environment pill is not a click. A short first message follows (default
+READY; a positional text longer than 120 characters is a refusal).
+(2) Wait until the turn ends (footer plus follow-up, and not "Planning
+next moves" or "Thinking"). "Setting up environment" is part of the wait: do not click
+Retry or Set up Environment. Worker Disconnected stops the command.
+(3) If the session is not yet local-rc, convert via the footer
+(`glass_convert_to_rc`, shared with `convert`): Continue on → the This
+Computer row whose path is this folder. The word Worker in the footer
+caption is not a click. A path in that menu which is not a directory is
+a deleted checkout: the script asks the running window to drop it and
+opens the menu once more. A path that exists and is a different folder
+is not a click. The running window can write a deleted checkout back;
+that is why step 1 selects the worker before the first message. The
+folder chip is the label left of This Computer. The word `main` is only
+the branch inside that chip. A chip that already shows a folder name is
+still the chip. Words `Select` and `branch` are not the folder.
 (4) `--then` / `--then-file` is the second message via `composer-send`.
 `-n` renames only a local-rc. `--no-convert` leaves a local chat (a probe
 or a recovery). `--dry-run` does not press Return and does not convert.
@@ -549,8 +566,9 @@ scripts/stand.sh shot
   disk as success.
 - Renaming an Environment session to the requested name.
 - A second `handoff` with the same clicks after `handoff-ok` refused.
-- The slash `/remote-control`, or a click on Self-Hosted Worker in the
-  "Run on" chip of a new chat (that is an Environment, not RC).
+- The slash `/remote-control`. In the Run on menu, click the This Computer
+  words of the Self-Hosted row, not the word Worker, and do not click Set
+  up Environment. A record whose path stays `/workspace` is Environment.
 - Include Changes or Enter in the uncommitted dialog (Enter means Include).
 - "Stop and Move" in the Move agent while working dialog (Cancel/Esc only).
 - "Manage Processes" or "Don't show again" on the expensive-processes toast

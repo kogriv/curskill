@@ -1053,6 +1053,41 @@ stand_dismiss_overlays() {
   return 0
 }
 
+# До первого сообщения: Run on → строка This Computer (Self-Hosted Worker).
+# Клик по This Computer этой строки, не по слову Worker и не по футеру.
+# Пилю Set up Environment не трогаем. Нет строки — остаётся конвертация футером.
+glass_arm_self_hosted() {
+  local shot pos x y
+  shot=$(handoff_shot h-env-chip)
+  if python3 "$GLASS_AGENTS" anchor "$shot" env-self-hosted >/dev/null 2>&1; then
+    echo "handoff: чип уже This Computer (Self-Hosted Worker)"
+    return 0
+  fi
+  pos=$(handoff_anchor_xy env-this-computer "$shot") || return 1
+  read -r x y <<<"$pos"
+  echo "handoff: открываю Run on $x,$y"
+  DISPLAY="$DISP" xdotool mousemove --sync "$x" "$y" click --clearmodifiers 1
+  sleep 0.6
+  shot=$(handoff_shot h-run-on)
+  pos=$(python3 "$GLASS_AGENTS" run-on-self-hosted "$shot" 2>/dev/null) || {
+    echo "handoff: в Run on нет строки Self-Hosted Worker — остаётся конвертация футером"
+    DISPLAY="$DISP" xdotool key --clearmodifiers Escape
+    sleep 0.3
+    return 0
+  }
+  read -r x y <<<"$pos"
+  echo "handoff: строка This Computer (Self-Hosted Worker) $x,$y"
+  DISPLAY="$DISP" xdotool mousemove --sync "$x" "$y" click --clearmodifiers 1
+  sleep 0.5
+  shot=$(handoff_shot h-env-armed)
+  if python3 "$GLASS_AGENTS" anchor "$shot" env-self-hosted >/dev/null 2>&1; then
+    echo "handoff: чип This Computer (Self-Hosted Worker); Set up Environment не жму"
+    return 0
+  fi
+  echo "handoff: клик по строке не сменил чип; см. $shot" >&2
+  return 1
+}
+
 # Конвертация уже открытого локального чата → local-rc.
 # Аргументы: local_uuid (без/с bc-) workspace. Код 0 = convert-ok.
 # Общий путь для handoff и convert (13.10.2026).
@@ -1104,6 +1139,25 @@ ensure_worker_cli() {
   echo "convert: CLI $ver в кэше"
 }
 
+# Путь в меню Continue on, которого на диске нет: окно помнит удалённый клон.
+# Снять его с текущего окна и открыть меню ещё раз. Живой каталог не снимается.
+drop_deleted_continue_paths() {
+  local shot=$1 path n=0
+  local paths
+  paths=$(python3 "$GLASS_AGENTS" convert-missing-paths "$shot" 2>/dev/null) || return 1
+  [ -n "$paths" ] || return 1
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    if [ -d "$path" ]; then
+      continue
+    fi
+    echo "convert: в меню путь, которого нет, снимаю с окна: $path"
+    DISPLAY="$DISP" cursor --user-data-dir "$PROFILE" --remove "$path" >/dev/null 2>&1 || true
+    n=$((n + 1))
+  done <<<"$paths"
+  [ "$n" -gt 0 ]
+}
+
 glass_convert_to_rc() {
   local local_uuid=$1 ws=$2
   local shot pos x y i rc ok=0 uid
@@ -1146,8 +1200,31 @@ glass_convert_to_rc() {
   # Слово Worker в подписи футера «This Computer (Self-Hosted Worker)» не кликается
   # (01.12.2026 тот клик был 896,1025 и увёл в Setting up environment).
   pos=$(python3 "$GLASS_AGENTS" convert-this-computer "$shot" "$ws") || {
-    echo "convert: в меню Continue on нет This Computer для $ws — подпись Worker не жму; см. $shot" >&2
-    return 1
+    if drop_deleted_continue_paths "$shot"; then
+      echo "convert: повтор Continue on после снятия удалённого пути"
+      DISPLAY="$DISP" xdotool key --clearmodifiers Escape
+      sleep 0.4
+      shot=$(handoff_shot h-footer-retry)
+      pos=$(handoff_anchor_xy footer-this-computer "$shot") || {
+        echo "convert: после снятия пути футера This Computer нет; см. $shot" >&2
+        return 1
+      }
+      read -r x y <<<"$pos"
+      echo "convert: футер повтор $x,$y"
+      DISPLAY="$DISP" xdotool mousemove --sync "$x" "$y" click --clearmodifiers 1
+      sleep 0.8
+      shot=$(stand_dismiss_overlays h-continue-on-retry) || {
+        echo "convert: Move agent while working после футера — отказ" >&2
+        return 1
+      }
+      pos=$(python3 "$GLASS_AGENTS" convert-this-computer "$shot" "$ws") || {
+        echo "convert: в меню Continue on нет This Computer для $ws — подпись Worker не жму; см. $shot" >&2
+        return 1
+      }
+    else
+      echo "convert: в меню Continue on нет This Computer для $ws — подпись Worker не жму; см. $shot" >&2
+      return 1
+    fi
   }
   read -r x y <<<"$pos"
   echo "convert: This Computer $ws $x,$y"
@@ -1504,9 +1581,6 @@ cmd_handoff() {
   close_right_panel || handoff_abort "правая панель не закрылась (после выбора папки)"
   shot=$(handoff_shot h-folder-ok)
   python3 "$GLASS_AGENTS" anchor "$shot" env-this-computer >/dev/null || handoff_abort "env-this-computer"
-  if python3 "$GLASS_AGENTS" anchor "$shot" env-self-hosted >/dev/null 2>&1; then
-    handoff_abort "env-self-hosted (нужен plain This Computer, не Worker)"
-  fi
   if python3 "$GLASS_AGENTS" anchor "$shot" env-cloud >/dev/null 2>&1; then
     handoff_abort "env-cloud (среда осталась Cloud)"
   fi
@@ -1514,6 +1588,7 @@ cmd_handoff() {
     handoff_abort "set-environment (это Environment, не local-rc)"
   fi
   echo "handoff: папка $ws, среда This Computer (без /remote-control)"
+  glass_arm_self_hosted || handoff_abort "не выбрал This Computer (Self-Hosted Worker)"
 
   pos=$(python3 "$GLASS_AGENTS" composer-pos "$shot" "$(hostname)") || handoff_abort "composer-pos"
   read -r x y <<<"$pos"
@@ -1608,7 +1683,7 @@ cmd_handoff() {
 
   # 3.23: Return даёт локальный чат (uuid без bc-). RC = конвертация через
   # футер This Computer → Continue on → Self-Hosted Worker (замер 14:28).
-  local sel local_uuid i replied rc nid nname ok=0
+  local sel local_uuid i replied rc nid nname ok=0 block
   local_uuid=""
   for i in $(seq 1 30); do
     sel=$(python3 "$GLASS_AGENTS" selected | head -1)
@@ -1647,6 +1722,23 @@ cmd_handoff() {
     fi
     # Готовность = футер + follow-up. stop-pos ложно цепляет круглую кнопку
     # у follow-up (fallback Environment) — не использовать здесь.
+    block=$(python3 "$GLASS_AGENTS" convert-blocked "$shot" 2>/dev/null || true)
+    case "$block" in
+      worker-disconnected)
+        echo "handoff ЗАБЛОКИРОВАН: $block" >&2
+        [ -n "${prev_id:-}" ] && glass_focus_bcid "$prev_id" "${prev_name:-$prev_id}" >/dev/null 2>&1 || true
+        exit 1
+        ;;
+      setting-up-environment|set-up-environment)
+        if python3 "$GLASS_AGENTS" convert-ok "$local_uuid" "$ws" >/dev/null 2>&1; then
+          echo "handoff: запись уже local-rc, пилю Set up Environment не жму"
+        else
+          echo "handoff: на экране подготовка среды — кнопку не жму, жду запись воркера"
+          sleep 1
+          continue
+        fi
+        ;;
+    esac
     if python3 "$GLASS_AGENTS" anchor "$shot" footer-this-computer >/dev/null 2>&1 \
       && python3 "$GLASS_AGENTS" anchor "$shot" send-follow-up >/dev/null 2>&1; then
       if python3 "$GLASS_AGENTS" turn-busy "$shot"; then

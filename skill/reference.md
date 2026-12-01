@@ -43,8 +43,8 @@ Keys: `cloudAgentRepository.agents*`, `cursor/glass.selectedAgent`,
 
 | class | how it is recognized |
 |---|---|
-| `environment` | `cloudTargetKey` starts with `logicalEnvironment:` **or** `workspaceRootPath=/workspace` |
-| `local-rc` | `usePrivateWorker` plus a non-empty `privateWorkerDisplayName` and `workspaceRootPath`, and it is not an environment |
+| `environment` | `workspaceRootPath=/workspace`, or `cloudTargetKey` starts with `logicalEnvironment:` and `privateWorkerType` is not `my_machine` |
+| `local-rc` | `usePrivateWorker`, a non-empty `privateWorkerDisplayName`, and a real `workspaceRootPath`. A `logicalEnvironment` key still counts when `privateWorkerType` is `my_machine` and the path is a directory on disk (measured 2026-12-01: the worker of this machine claimed the session) |
 | `private-incomplete` | `usePrivateWorker`, but no worker name or no path |
 | `other` | the rest (Cloud without a private worker) |
 
@@ -120,7 +120,7 @@ Three gestures, measured on Cursor 3.23. Handoff on package 3.30.14 still reache
 | the "Run on" chip → Self-Hosted Worker | picks Worker in a *new* chat, button Set up Environment |
 | footer This Computer → Continue on → the This Computer row of this folder | **local-rc** (`bc-…`). The word Worker in the footer caption is not that row (2026-12-01, click 896,1025) |
 
-On 2026-12-01 the Continue on menu offered `This Computer ~/projects/replan` and `Cloud kogriv/replan`. The script clicked Worker in the footer caption and the screen went to Setting up environment, then Worker Disconnected. Those two phrases stop the wait at once. Retry and Set up Environment are not clicked. A This Computer row whose path is a different checkout is not clicked either. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md).
+On 2026-12-01 the Continue on menu offered `This Computer ~/projects/replan` and `Cloud kogriv/replan`. The script clicked Worker in the footer caption and the screen went to Setting up environment, then Worker Disconnected. Those two phrases stop the wait at once. Retry and Set up Environment are not clicked. A This Computer row whose path is a different checkout is not clicked either. A path that is not a directory is not that other checkout: convert asks this window to drop it (`cursor --remove`) and opens the menu once more. The running window can write that path back, so handoff first selects This Computer (Self-Hosted Worker) in Run on and does not click Set up Environment. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md). [GAP-006](docs/gaps/GAP-006-continue-on-deleted-checkout.md).
 
 An intermediate environment while `convert-ok` is still waiting is not
 a refusal. The wait is up to 90 s for `class=local-rc` plus the folder
@@ -133,7 +133,10 @@ with `workspaceRootPath=/workspace` at 10, 20, 30, 40 and 50 s, and
 environment at 90 s, that is the refusal.
 
 Do not: rename an Environment session to the requested name; use the
-slash; Include Changes; treat the Worker chip in a new chat as local RC.
+slash; Include Changes; treat a record whose path stays `/workspace` as
+local RC. The Run on row "This Computer (Self-Hosted Worker)", when the
+folder chip is a directory, selects this machine's worker: click This
+Computer, not the word Worker and not Set up Environment.
 
 A local sidebar draft (no `bc-`): if it is **not** running, right click →
 **Discard**. A running local uuid (2026-10-13: handoff failed at convert,

@@ -20,6 +20,8 @@ from automation.glass_agents import (
     settings_target_forbidden,
     composer_click,
     continue_on_this_computer,
+    missing_continue_paths,
+    run_on_self_hosted_click,
     convert_block_reason,
     find_anchor,
     handoff_failure,
@@ -56,6 +58,24 @@ class ClassifyTests(unittest.TestCase):
 
     def test_logical_environment(self):
         a = _agent(cloudTargetKey="logicalEnvironment:abc", workspaceRootPath="/data/proj")
+        self.assertEqual(classify(a), "environment")
+
+    def test_self_hosted_on_this_machine_is_local_rc(self):
+        # 01.12.2026: воркер этой машины забрал ход, ключ при этом logicalEnvironment.
+        a = _agent(
+            cloudTargetKey="logicalEnvironment:abc",
+            workspaceRootPath="/data/pro/replan",
+            privateWorkerDisplayName="/data/pro/replan @ k-99",
+            privateWorkerType="my_machine",
+        )
+        self.assertEqual(classify(a), "local-rc")
+
+    def test_logical_environment_workspace_stays_environment(self):
+        a = _agent(
+            cloudTargetKey="logicalEnvironment:abc",
+            workspaceRootPath="/workspace",
+            privateWorkerType="my_machine",
+        )
         self.assertEqual(classify(a), "environment")
 
     def test_local_rc(self):
@@ -174,6 +194,18 @@ class FolderChipTests(unittest.TestCase):
         words = self._inherited() + [_w(900, 480, 30, 12, "main")]
         # центр main (915, 486) + (-55, 3)
         self.assertEqual(find_anchor(words, "folder-chip"), (860, 489))
+
+    def test_select_branch_is_not_the_folder(self):
+        # 01.12.2026 h-folder-chip-125526: путь, затем чип Select branch,
+        # затем This Computer. Клик по branch открывал меню Run on.
+        words = [
+            _w(799, 482, 100, 13, "Idata/profreplan"),
+            _w(928, 482, 35, 10, "Select"),
+            _w(968, 482, 40, 10, "branch"),
+            _w(1055, 473, 24, 29, "This"),
+            _w(1088, 473, 55, 29, "Computer"),
+        ]
+        self.assertEqual(find_anchor(words, "folder-chip"), (849, 488))
 
     def test_footer_this_computer_is_not_the_chip(self):
         words = [
@@ -632,14 +664,64 @@ class ContinueOnTests(unittest.TestCase):
         self.assertEqual(find_anchor(_CONTINUE_ON_104644, "convert-self-hosted"), (896, 1025))
 
     def test_other_clone_is_not_a_click(self):
-        self.assertIsNone(
-            continue_on_this_computer(_CONTINUE_ON_104644, "/data/pro/replan")
-        )
+        with patch("automation.glass_agents.os.path.isdir", return_value=True):
+            self.assertIsNone(
+                continue_on_this_computer(_CONTINUE_ON_104644, "/data/pro/replan")
+            )
+
+    def test_deleted_clone_is_not_a_click_and_not_the_worker_word(self):
+        # 01.12.2026, h-continue-on-121052: ~/projects/replan уже удалён, Cloud на месте.
+        with patch("automation.glass_agents.os.path.isdir", return_value=False):
+            self.assertIsNone(
+                continue_on_this_computer(_CONTINUE_ON_104644, "/data/pro/replan")
+            )
+            paths = missing_continue_paths(_CONTINUE_ON_104644)
+        self.assertTrue(paths)
+        self.assertTrue(paths[0].endswith("/projects/replan"))
+
+    def test_shifted_menu_still_reports_the_deleted_path(self):
+        # Правая панель: This около x=418, порог x>500 эту строку не видел.
+        words = [
+            (418, 920, 24, 10, 97, "This"),
+            (446, 920, 56, 10, 96, "Computer"),
+            (418, 938, 120, 13, 90, "~/projects/replan"),
+            (418, 970, 40, 10, 90, "Cloud"),
+            (418, 988, 80, 10, 90, "kogriv/replan"),
+        ]
+        with patch("automation.glass_agents.os.path.isdir", return_value=False):
+            self.assertIsNone(continue_on_this_computer(words, "/data/pro/replan"))
+            paths = missing_continue_paths(words)
+        self.assertTrue(paths)
+        self.assertTrue(paths[0].endswith("/projects/replan"))
+
+    def test_run_on_clicks_this_computer_of_the_hosted_row(self):
+        words = [
+            (955, 547, 40, 12, 90, "Cloud"),
+            (955, 577, 24, 12, 90, "This"),
+            (983, 577, 61, 12, 90, "Computer"),
+            (955, 607, 24, 12, 90, "This"),
+            (983, 608, 61, 12, 90, "Computer"),
+            (1048, 607, 72, 12, 90, "(Self-Hosted"),
+            (1124, 607, 47, 12, 90, "Worker)"),
+            (685, 1045, 28, 29, 97, "This"),
+            (721, 1045, 56, 29, 93, "Computer"),
+            (797, 1041, 47, 12, 94, "Worker)"),
+        ]
+        self.assertEqual(run_on_self_hosted_click(words), (999, 613))
+
+    def test_run_on_ignores_the_footer_caption(self):
+        words = [
+            (685, 1045, 28, 29, 97, "This"),
+            (721, 1045, 56, 29, 93, "Computer"),
+            (797, 1041, 47, 12, 94, "Worker)"),
+        ]
+        self.assertIsNone(run_on_self_hosted_click(words))
 
     def test_matching_home_clone_clicks_the_menu_row(self):
-        pos = continue_on_this_computer(_CONTINUE_ON_104644, "/home/k/projects/replan")
-        self.assertEqual(pos, (748, 925))
-        self.assertNotEqual(pos, (896, 1025))
+        with patch("automation.glass_agents.os.path.isdir", return_value=True):
+            pos = continue_on_this_computer(_CONTINUE_ON_104644, "/home/k/projects/replan")
+            self.assertEqual(pos, (748, 925))
+            self.assertNotEqual(pos, (896, 1025))
 
     def test_split_path_tokens_still_match(self):
         words = [
@@ -649,10 +731,11 @@ class ContinueOnTests(unittest.TestCase):
             (750, 938, 120, 13, 90, "curskill-bl084"),
             (873, 1019, 47, 12, 94, "Worker)"),
         ]
-        self.assertEqual(
-            continue_on_this_computer(words, "/tmp/curskill-bl084"),
-            (748, 925),
-        )
+        with patch("automation.glass_agents.os.path.isdir", return_value=True):
+            self.assertEqual(
+                continue_on_this_computer(words, "/tmp/curskill-bl084"),
+                (748, 925),
+            )
 
     def test_requested_path_on_the_row_is_the_click(self):
         words = [
@@ -663,10 +746,11 @@ class ContinueOnTests(unittest.TestCase):
             (732, 1020, 61, 12, 93, "Computer"),
             (873, 1019, 47, 12, 94, "Worker)"),
         ]
-        self.assertEqual(
-            continue_on_this_computer(words, "/tmp/curskill-bl084"),
-            (748, 925),
-        )
+        with patch("automation.glass_agents.os.path.isdir", return_value=True):
+            self.assertEqual(
+                continue_on_this_computer(words, "/tmp/curskill-bl084"),
+                (748, 925),
+            )
 
     def test_private_worker_toast_does_not_stop_the_wait(self):
         # h-wait-10-111945.png: «Selected private worker is not available… disconnected.»
@@ -700,6 +784,14 @@ class ContinueOnTests(unittest.TestCase):
             convert_block_reason(words),
             {"setting-up-environment", "set-up-environment"},
         )
+
+    def test_thinking_means_the_turn_is_not_done(self):
+        words = [
+            (700, 180, 60, 12, 90, "Thinking"),
+            (640, 1014, 80, 12, 90, "follow-up"),
+            (606, 1045, 24, 12, 90, "This"),
+        ]
+        self.assertTrue(turn_still_planning(words))
 
     def test_plain_footer_is_not_a_block(self):
         self.assertIsNone(convert_block_reason(_CONTINUE_ON_104644))

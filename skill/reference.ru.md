@@ -42,8 +42,8 @@ scripts/glass.sh overlay-scan SHOT   # expensive-dismiss / move-working (код 
 
 | class | как узнаём |
 |---|---|
-| `environment` | `cloudTargetKey` начинается с `logicalEnvironment:` **или** `workspaceRootPath=/workspace` |
-| `local-rc` | `usePrivateWorker` + непустые `privateWorkerDisplayName` и `workspaceRootPath`, и это не environment |
+| `environment` | `workspaceRootPath=/workspace`, либо `cloudTargetKey` начинается с `logicalEnvironment:` и `privateWorkerType` не `my_machine` |
+| `local-rc` | `usePrivateWorker`, непустой `privateWorkerDisplayName` и настоящий `workspaceRootPath`. Ключ `logicalEnvironment` всё равно local-rc, когда `privateWorkerType` равен `my_machine` и путь — каталог на диске (замер 01.12.2026: воркер этой машины забрал сессию) |
 | `private-incomplete` | `usePrivateWorker`, но нет имени воркера или пути |
 | `other` | остальное (Cloud без private worker) |
 
@@ -111,7 +111,7 @@ Escape.
 | чип «Run on» → Self-Hosted Worker | выбирает Worker в *новом* чате, кнопка Set up Environment |
 | футер This Computer → Continue on → строка This Computer с этой папкой | **local-rc** (`bc-…`). Слово Worker в подписи футера — не эта строка (01.12.2026, клик 896,1025) |
 
-01.12.2026 меню Continue on показало `This Computer ~/projects/replan` и `Cloud kogriv/replan`. Скрипт кликнул Worker в подписи футера, и экран ушёл в Setting up environment, затем Worker Disconnected. Эти две надписи останавливают ожидание сразу. Retry и Set up Environment не нажимаются. Строка This Computer с другим клоном тоже не нажимается. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md).
+01.12.2026 меню Continue on показало `This Computer ~/projects/replan` и `Cloud kogriv/replan`. Скрипт кликнул Worker в подписи футера, и экран ушёл в Setting up environment, затем Worker Disconnected. Эти две надписи останавливают ожидание сразу. Retry и Set up Environment не нажимаются. Строка This Computer с другим клоном тоже не нажимается. Путь, которого нет на диске, этим клоном не считается: convert просит это окно снять его (`cursor --remove`) и открывает меню ещё раз. Живое окно может записать этот путь обратно, поэтому handoff сначала выбирает This Computer (Self-Hosted Worker) в Run on и не жмёт Set up Environment. [GAP-005](docs/gaps/GAP-005-continue-on-worker-caption.md). [GAP-006](docs/gaps/GAP-006-continue-on-deleted-checkout.md).
 
 Промежуточный environment, пока `convert-ok` ещё ждёт, — не отказ.
 Ожидание до 90 с: `class=local-rc` плюс папка плюс воркер. 25.11.2026,
@@ -123,7 +123,7 @@ GitHub-remote стала `local-rc` на 8-й секунде. Судить по 
 возврата команды. Если на 90-й секунде всё ещё environment — это отказ.
 
 Не делать: rename сессии Environment в запрошенное имя; слэш; Include Changes;
-считать чип Worker в новом чате локальным RC.
+считать успехом запись с `workspaceRootPath=/workspace`. Строка Run on «This Computer (Self-Hosted Worker)» при чипе-каталоге — выбор воркера этой машины: клик по This Computer, не по слову Worker и не по Set up Environment.
 
 Локальный черновик сайдбара (нет `bc-`): если **не** работает — ПКМ →
 **Discard**. Работающий локальный uuid (13.10: handoff упал на convert, агент

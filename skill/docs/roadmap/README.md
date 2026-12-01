@@ -35,6 +35,12 @@ BL-075 стоит, пока нет машины с AMD, Intel или Wayland.
 BL-084 закрыт 01.12.2026: Continue on кликает строку This Computer
 запрошенной папки. Слово Worker в подписи футера кликом не считается.
 
+BL-085 закрыт 01.12.2026: живое окно пишет удалённый клон обратно, поэтому
+handoff до первого сообщения кликает This Computer в строке Run on
+«This Computer (Self-Hosted Worker)». Пилю Set up Environment и слово
+Worker не нажимаются. Доказательство: `bc-06cd5a92`, local-rc,
+`/data/pro/replan @ k-99`, имя rp99.
+
 ## BL-067. Замер границы со справкой CLI
 
 Справка Cursor называет Remote Control и `agent worker start` одним

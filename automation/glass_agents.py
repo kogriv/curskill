@@ -89,17 +89,35 @@ def local_fs_path(a: dict) -> str:
     return str(uri.get("fsPath") or uri.get("path") or "")
 
 
+def _real_workspace(ws: str) -> bool:
+    return bool(ws) and ws.startswith("/") and not ws.startswith("/workspace")
+
+
 def classify(a: dict) -> str:
     """local-rc | environment | private-incomplete | other.
 
     07.10.2026: пикер 3.23 по локальной папке взял GitHub-репо +
     logicalEnvironment, корень `/workspace`, hasStartedVm=false.
     Это не локальный RC, даже если This Computer и usePrivateWorker.
+
+    01.12.2026, Cursor 3.30.14: Run on → This Computer (Self-Hosted Worker)
+    при чипе-каталоге даёт logicalEnvironment, но ход забирает воркер этой
+    машины (privateWorkerType=my_machine, путь — каталог, не /workspace).
+    Без my_machine logicalEnvironment остаётся environment.
     """
     ctk = str(a.get("cloudTargetKey") or "")
     ws = a.get("workspaceRootPath") or ""
     pw = a.get("privateWorkerDisplayName") or ""
-    if ctk.startswith("logicalEnvironment:") or ws == "/workspace":
+    logical = ctk.startswith("logicalEnvironment:") or ws == "/workspace"
+    on_this_machine = (
+        a.get("usePrivateWorker")
+        and bool(pw)
+        and _real_workspace(ws)
+        and a.get("privateWorkerType") == "my_machine"
+    )
+    if on_this_machine:
+        return "local-rc"
+    if logical:
         return "environment"
     if a.get("usePrivateWorker") and pw and ws:
         return "local-rc"
@@ -463,23 +481,33 @@ def _folder_name_box(
     Слово main — ветка внутри чипа. Если папка уже выбрана, OCR читает её
     имя и main нет (25.11.2026, handoff-fail-155702: curskill-cycle-20261125
     в 800,482, This Computer в 984,473).
+
+    01.12.2026: ветка вынесена в отдельный чип «Select branch» между путём
+    и This Computer. Правое слово на строке — branch, не папка. Надпись
+    ветки пропускается; если на строке есть путь со слэшем, берётся он.
     """
     this = _composer_this_computer(words)
     if not this:
         return None
     tx, ty, _tw, th = this
-    best = None
+    cands = []
     for x, y, w, h, _c, t in words:
         nt = _norm_tok(t)
         if len(nt) < 3 or w < 36 or x < 500:
+            continue
+        if nt in ("select", "branch", "main"):
             continue
         if abs((y + h / 2) - (ty + th / 2)) > 18:
             continue
         if x + w > tx - 6:
             continue
-        if best is None or x > best[0]:
-            best = (x, y, w, h)
-    return best
+        cands.append((x, y, w, h, nt))
+    paths = [c for c in cands if "/" in c[4] or c[4].startswith("~")]
+    pool = paths or cands
+    if not pool:
+        return None
+    x, y, w, h, _nt = max(pool, key=lambda c: c[0])
+    return (x, y, w, h)
 
 
 def _folder_result_click(
@@ -525,11 +553,18 @@ def _folder_result_click(
 def turn_still_planning(
     words: list[tuple[int, int, int, int, float, str]],
 ) -> bool:
-    """«Planning next moves» — ход не кончился, даже если футер уже виден.
+    """«Planning next moves» или «Thinking» — ход не кончился, даже если футер уже виден.
 
     25.11.2026 move-working-cancel-155123: Planning 592,138 и next 659,139
     одновременно с follow-up 658,1014 и This 606,1045.
+    01.12.2026: после Environment ready на экране остаётся Thinking и пилю
+    Set up Environment. Футер уже есть, ход ещё идёт.
     """
+    if any(
+        _norm_tok(t) == "thinking" and x > 300 and 80 <= y <= 900
+        for x, y, _w, _h, _c, t in words
+    ):
+        return True
     heads = [
         (x, y)
         for x, y, _w, _h, _c, t in words
@@ -593,21 +628,81 @@ def find_anchor(
     return cx, cy
 
 
+def _shown_folder(shown: str) -> str | None:
+    """Путь со снимка. Голое имя папки не считается."""
+    text = shown.strip().strip(".,;:")
+    if not text or "/" not in text and not text.startswith("~"):
+        return None
+    if text.startswith("~"):
+        text = os.path.expanduser(text)
+    return text
+
+
 def _same_folder(shown: str, workspace: str) -> bool:
     """Путь со снимка и запрошенная папка — один каталог.
 
     Меню пишет `~/projects/replan`. Голое имя папки не считается: его легко
     спутать с другим клоном того же репозитория.
     """
-    text = shown.strip().strip(".,;:")
-    if not text or "/" not in text and not text.startswith("~"):
+    text = _shown_folder(shown)
+    if not text or not workspace:
         return False
-    if text.startswith("~"):
-        text = os.path.expanduser(text)
     try:
         return os.path.realpath(text) == os.path.realpath(workspace)
     except OSError:
         return False
+
+
+# Правая панель Changes сдвигает меню влево (This около x=418). Сайдбар уже.
+_MENU_X = 360
+
+
+def _continue_menu_rows(
+    words: list[tuple[int, int, int, int, float, str]],
+) -> list[tuple[int, int, int, int, str]]:
+    """Строки This Computer в меню и путь под каждой. Подпись футера не входит."""
+    rows: list[tuple[int, int, int, int]] = []
+    this_boxes = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "this" and x > _MENU_X and 800 <= y <= 1000
+    ]
+    comp_boxes = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "computer" and x > _MENU_X and 800 <= y <= 1000
+    ]
+    for tx, ty, tw, th in this_boxes:
+        for cx, cy, cw, ch in comp_boxes:
+            if cx <= tx or abs((ty + th / 2) - (cy + ch / 2)) > 24:
+                continue
+            y_mid = (ty + cy) / 2
+            footer = any(
+                _norm_tok(t) in {"worker", "hosted", "self-hosted"}
+                and xx > _MENU_X
+                and abs(yy - y_mid) < 28
+                for xx, yy, _w, _h, _c, t in words
+            )
+            if footer:
+                continue
+            x0, y0 = min(tx, cx), min(ty, cy)
+            x1 = max(tx + tw, cx + cw)
+            y1 = max(ty + th, cy + ch)
+            rows.append((x0, y0, x1 - x0, y1 - y0))
+    skip = {"this", "computer", "cloud", "continue", "on", "a"}
+    found: list[tuple[int, int, int, int, str]] = []
+    for x, y, w, h in rows:
+        band = [
+            (xx, yy, t)
+            for xx, yy, _w, _h, _c, t in words
+            if xx > _MENU_X and y <= yy <= y + h + 36 and _norm_tok(t) not in skip
+        ]
+        slash_ys = [yy for _xx, yy, t in band if "/" in t or t.startswith("~")]
+        parts = [t for xx, yy, t in sorted(band) if any(abs(yy - sy) < 14 for sy in slash_ys)]
+        shown = _shown_folder("".join(parts))
+        if shown:
+            found.append((x, y, w, h, shown))
+    return found
 
 
 def continue_on_this_computer(
@@ -621,48 +716,13 @@ def continue_on_this_computer(
     """
     if not workspace:
         return None
-    rows: list[tuple[int, int, int, int]] = []
-    this_boxes = [
-        (x, y, w, h)
-        for x, y, w, h, _c, t in words
-        if _norm_tok(t) == "this" and x > 500 and 800 <= y <= 1000
-    ]
-    comp_boxes = [
-        (x, y, w, h)
-        for x, y, w, h, _c, t in words
-        if _norm_tok(t) == "computer" and x > 500 and 800 <= y <= 1000
-    ]
-    for tx, ty, tw, th in this_boxes:
-        for cx, cy, cw, ch in comp_boxes:
-            if cx <= tx or abs((ty + th / 2) - (cy + ch / 2)) > 24:
-                continue
-            y_mid = (ty + cy) / 2
-            footer = any(
-                _norm_tok(t) in {"worker", "hosted", "self-hosted"}
-                and xx > 500
-                and abs(yy - y_mid) < 28
-                for xx, yy, _w, _h, _c, t in words
-            )
-            if footer:
-                continue
-            x0, y0 = min(tx, cx), min(ty, cy)
-            x1 = max(tx + tw, cx + cw)
-            y1 = max(ty + th, cy + ch)
-            rows.append((x0, y0, x1 - x0, y1 - y0))
-    skip = {"this", "computer", "cloud", "continue", "on", "a"}
     matched: tuple[int, int] | None = None
     saw_other_path = False
-    for x, y, w, h in rows:
-        band = [
-            (xx, yy, t)
-            for xx, yy, _w, _h, _c, t in words
-            if xx > 600 and y <= yy <= y + h + 36 and _norm_tok(t) not in skip
-        ]
-        slash_ys = [yy for _xx, yy, t in band if "/" in t or t.startswith("~")]
-        parts = [t for xx, yy, t in sorted(band) if any(abs(yy - sy) < 14 for sy in slash_ys)]
-        if not parts:
+    for x, y, w, h, shown in _continue_menu_rows(words):
+        # Каталога уже нет: окно помнит удалённый клон. Это не выбор и не запрет.
+        if not os.path.isdir(shown):
             continue
-        if _same_folder("".join(parts), workspace):
+        if _same_folder(shown, workspace):
             matched = (x + w // 2, y + h // 2)
         else:
             saw_other_path = True
@@ -673,12 +733,15 @@ def continue_on_this_computer(
     # Меню без чужого пути и без Cloud: единственная строка уже
     # «This Computer (Self-Hosted Worker)». Клик по This Computer, не по Worker.
     # 01.12.2026, /tmp/curskill-bl084-20261201, снимок h-continue-on-111526.
-    if any(_norm_tok(t) == "cloud" and x > 500 and 850 <= y <= 1060 for x, y, _w, _h, _c, t in words):
+    if any(
+        _norm_tok(t) == "cloud" and x > _MENU_X and 850 <= y <= 1060
+        for x, y, _w, _h, _c, t in words
+    ):
         return None
     caps = [
         (x, y, w, h)
         for x, y, w, h, _c, t in words
-        if _norm_tok(t) == "this" and x > 500 and 990 <= y <= 1040
+        if _norm_tok(t) == "this" and x > _MENU_X and 990 <= y <= 1040
     ]
     for tx, ty, tw, th in caps:
         comps = [
@@ -689,6 +752,57 @@ def continue_on_this_computer(
         if not comps:
             continue
         cx, cy, cw, ch = comps[0]
+        x0, y0 = tx, min(ty, cy)
+        x1, y1 = cx + cw, max(ty + th, cy + ch)
+        return (x0 + x1) // 2, (y0 + y1) // 2
+    return None
+
+
+def missing_continue_paths(
+    words: list[tuple[int, int, int, int, float, str]],
+) -> list[str]:
+    """Пути строк This Computer, которых на диске уже нет."""
+    missing: list[str] = []
+    for _x, _y, _w, _h, shown in _continue_menu_rows(words):
+        if os.path.isdir(shown):
+            continue
+        if shown not in missing:
+            missing.append(shown)
+    return missing
+
+
+def run_on_self_hosted_click(
+    words: list[tuple[int, int, int, int, float, str]],
+) -> tuple[int, int] | None:
+    """Строка меню Run on «This Computer (Self-Hosted Worker)».
+
+    Клик по This Computer этой строки. Слово Worker не точка.
+    Подпись футера (y>980) сюда не входит: её клик 01.12.2026 открывал
+    настройку среды. Замер пустого чата: строка около y=607.
+    """
+    this_boxes = [
+        (x, y, w, h)
+        for x, y, w, h, _c, t in words
+        if _norm_tok(t) == "this" and _MENU_X < x < 1400 and 500 <= y <= 980
+    ]
+    for tx, ty, tw, th in this_boxes:
+        comps = [
+            (x, y, w, h)
+            for x, y, w, h, _c, t in words
+            if _norm_tok(t) == "computer" and x > tx and abs(y - ty) < 20
+        ]
+        if not comps:
+            continue
+        cx, cy, cw, ch = comps[0]
+        y_mid = (ty + cy) / 2
+        hosted = any(
+            _norm_tok(t) in {"worker", "hosted", "self-hosted"}
+            and xx > tx
+            and abs(yy - y_mid) < 22
+            for xx, yy, _w, _h, _c, t in words
+        )
+        if not hosted:
+            continue
         x0, y0 = tx, min(ty, cy)
         x1, y1 = cx + cw, max(ty + th, cy + ch)
         return (x0 + x1) // 2, (y0 + y1) // 2
@@ -2499,6 +2613,26 @@ def main(argv: list[str]) -> int:
             return 1
         print(pos[0], pos[1])
         return 0
+    if cmd == "run-on-self-hosted":
+        # run-on-self-hosted SHOT → «x y» строки This Computer (Self-Hosted Worker).
+        # Футер и слово Worker не возвращаются.
+        if len(argv) < 3:
+            print("run-on-self-hosted SHOT", file=sys.stderr)
+            return 2
+        pos = run_on_self_hosted_click(ocr_words(Path(argv[2])))
+        if not pos:
+            print("run-on-self-hosted: нет строки This Computer (Self-Hosted Worker)", file=sys.stderr)
+            return 1
+        print(pos[0], pos[1])
+        return 0
+    if cmd == "convert-missing-paths":
+        # convert-missing-paths SHOT → пути This Computer, которых нет на диске.
+        if len(argv) < 3:
+            print("convert-missing-paths SHOT", file=sys.stderr)
+            return 2
+        for path in missing_continue_paths(ocr_words(Path(argv[2]))):
+            print(path)
+        return 0
     if cmd == "convert-blocked":
         # convert-blocked SHOT → причина и код 0, если конвертацию надо остановить.
         # Код 1 — такого текста нет. Координат кнопок не печатает.
@@ -2514,7 +2648,7 @@ def main(argv: list[str]) -> int:
         "usage: resolve|selected|palette-ok|newest|mine|inventory|names-changed|other|busy|"
         "composer-pos|palette-open|show|created-since|handoff-ok|"
         "is-archived|archive-pos|discard-pos|menu-pos|stop-pos|anchor|convert-ok|"
-        "convert-this-computer|convert-blocked|overlay-scan|"
+        "convert-this-computer|run-on-self-hosted|convert-missing-paths|convert-blocked|overlay-scan|"
         "mcp-list|mcp-row-pos|mcp-toggle|mcp-done-pos|mcp-merge-json|"
         "agents-settings|agents-settings-bottom|settings-pos",
         file=sys.stderr,

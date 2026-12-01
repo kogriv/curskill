@@ -20,6 +20,9 @@ BL-001…BL-042). Новые задачи этого репозитория на
 BL-074 ждёт свободный запуск стенда, BL-075 — другую машину.
 BL-084 закрыт: клик Continue on по строке This Computer, не по слову
 Worker в подписи футера. [GAP-005](gaps/GAP-005-continue-on-worker-caption.md).
+BL-085 закрыт: handoff выбирает воркер этой машины в Run on, когда
+Continue on держит путь удалённого клона.
+[GAP-006](gaps/GAP-006-continue-on-deleted-checkout.md).
 Аудит документации — [AUDIT-003](audits/AUDIT-003-2026-11-26.md).
 Каталог возможностей — [capabilities.ru.md](../capabilities.ru.md).
 На 26.11.2026, 15:20 (+07) BL-080…BL-083 закрыты. Открыты BL-074 и BL-075.

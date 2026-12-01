@@ -244,8 +244,15 @@ Toast «Agent starting expensive processes» — закрывать **крест
 до 90 с `convert-ok`. Пока ждёт, папка с git может показывать
 `class=environment` и `/workspace`; стоп — это строка после ожидания, не
 строка посередине (замер 25.11.2026, схема handoff выше). Слэш
-`/remote-control` сам стартует Environment. Чип «Run on» → Self-Hosted
-Worker — ловушка нового чата, не RC.
+`/remote-control` сам стартует Environment. На 3.30.14 (замер 01.12.2026)
+handoff открывает Run on и кликает слова This Computer в строке
+«This Computer (Self-Hosted Worker)», когда чип папки — каталог на диске.
+Пилю Set up Environment и слово Worker не кликать. У записи может
+остаться ключ `logicalEnvironment`. Это local-rc, когда
+`privateWorkerType` равен `my_machine`, путь — этот каталог, а имя
+воркера содержит каталог. Тот же ключ с `workspaceRootPath=/workspace`
+или без `my_machine` — по-прежнему ловушка Environment. Если строки Run
+on нет, handoff идёт в конвертацию футером ниже.
 
 Сессию, у которой итоговый класс environment (`/workspace`), в
 запрошенное имя не переименовывать.
@@ -306,13 +313,23 @@ Worker — ловушка нового чата, не RC.
 кликом по строке (не Return в поиске — иначе Recents/GitHub → Environment).
 `/remote-control` **не** вызывать: на сборках, где стенд измеряли, включая 3.23, слэш сам стартует Environment. На 3.30.14 правило то же.
 
-**Порядок (13.10.2026).** (1) Короткое первое сообщение (дефолт READY;
+**Порядок (01.12.2026).** (1) Когда чип папки — этот каталог, handoff
+открывает Run on и кликает This Computer в строке «This Computer
+(Self-Hosted Worker)». Слово Worker не точка клика. Пилю Set up
+Environment не кликать. Дальше короткое первое сообщение (дефолт READY;
 позиционный текст >120 символов — отказ). (2) Ждать конец хода (футер +
-follow-up, и на экране нет «Planning next moves»). (3) Конвертация через футер (`glass_convert_to_rc`, общий с `convert`):
-Continue on → строка This Computer с этой папкой. Слово Worker в подписи
-футера не кликается. Worker Disconnected и Set up Environment останавливают
-команду. Чип папки — подпись слева от This Computer. Слово `main` только ветка
-внутри чипа. Чип, на котором уже имя папки, всё равно этот чип. (4) `--then` / `--then-file` —
+follow-up, и на экране нет «Planning next moves» и «Thinking»). «Setting up
+environment» — часть ожидания: Retry и Set up Environment не жать.
+Worker Disconnected останавливает команду. (3) Если сессия ещё не
+local-rc, конвертация через футер (`glass_convert_to_rc`, общий с
+`convert`): Continue on → строка This Computer с этой папкой. Слово
+Worker в подписи футера не кликается. Путь в этом меню, которого нет на
+диске, — удалённый клон: скрипт просит текущее окно снять его и открывает
+меню ещё раз. Живой путь другой папки не кликается. Живое окно может
+записать удалённый клон обратно, поэтому шаг 1 выбирает воркер до первого
+сообщения. Чип папки — подпись слева от This Computer. Слово `main` только
+ветка внутри чипа. Чип, на котором уже имя папки, всё равно этот чип.
+Слова `Select` и `branch` — не папка. (4) `--then` / `--then-file` —
 второе сообщение через `composer-send`. `-n` — Rename только у local-rc.
 `--no-convert` — оставить локальный чат (проба / recover). `--dry-run` не
 жмёт Return и не конвертирует.
@@ -511,8 +528,9 @@ scripts/stand.sh shot
   `workspaceRootPath=/workspace` или GitHub-репо вместо пути на диске.
 - Переименовывать Environment-сессию в запрошенное имя.
 - Повторный `handoff` теми же кликами после отказа `handoff-ok`.
-- Слэш `/remote-control` или клик Self-Hosted Worker в чипе «Run on»
-  нового чата (это Environment, не RC).
+- Слэш `/remote-control`. В меню Run on кликать слова This Computer строки
+  Self-Hosted, не слово Worker, и не жать Set up Environment. Запись с
+  путём `/workspace` — Environment.
 - Include Changes / Enter в диалоге uncommitted (Enter = Include).
 - «Stop and Move» в диалоге Move agent while working (только Cancel/Esc).
 - «Manage Processes» / «Don't show again» на toast expensive-processes
