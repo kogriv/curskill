@@ -318,6 +318,63 @@ def reply_for_agent(state_db: Path, bc_id: str) -> tuple[int, str]:
     return profile_reply_status(state_db, bc_id)
 
 
+_CHROME_LINE = re.compile(r"(worked\s+for|thought)\b|ago\b|just\s*now|^just$|^now$|set\s+environment", re.I)
+
+
+def transcript_lines(shot: Path) -> list[tuple[int, str]]:
+    """Строки переписки на снимке: правее сайдбара и выше футера."""
+    grouped: dict[int, list[tuple[int, str]]] = {}
+    for x, y, _w, _h, conf, text in ocr_words(shot, lang="eng+rus", psm=6):
+        if conf < 40 or x < 480 or y < 40 or y >= 900 or not text.strip():
+            continue
+        grouped.setdefault(y // 18, []).append((x, text.strip()))
+    lines: list[tuple[int, str]] = []
+    for key in sorted(grouped):
+        lines.append((key * 18, " ".join(t for _, t in sorted(grouped[key]))))
+    return lines
+
+
+def reply_under_prompt(lines: list[tuple[int, str]], prompt: str) -> str | None:
+    """Реплика под только что отправленным текстом. Старый чат выше него не берётся."""
+    target = " ".join(prompt.lower().split())
+    compact = re.sub(r"\s+", "", target)
+    user_ys: list[int] = []
+    if len(compact) >= 12:
+        for y, text in lines:
+            got = re.sub(r"\s+", "", " ".join(text.lower().split()))
+            if len(got) < 12:
+                continue
+            if any(got[i : i + 12] in compact for i in range(len(got) - 11)):
+                user_ys.append(y)
+    else:
+        for y, text in lines:
+            if " ".join(text.lower().split()) == target:
+                user_ys.append(y)
+                break
+    if not user_ys:
+        return None
+    floor = max(user_ys)
+    parts: list[str] = []
+    for y, text in lines:
+        if y <= floor:
+            continue
+        if _CHROME_LINE.search(text):
+            if parts:
+                break
+            continue
+        letters = sum(ch.isalpha() for ch in text)
+        if letters < 3:
+            if parts:
+                break
+            continue
+        if parts and any(ch.isdigit() for ch in text) and len(text) < 16:
+            break
+        parts.append(text.strip())
+    if not parts:
+        return None
+    return format_reply("\n".join(parts))
+
+
 def _count_key(con: sqlite3.Connection, table: str, column: str, needle: str) -> int:
     try:
         row = con.execute(
@@ -2870,12 +2927,21 @@ def main(argv: list[str]) -> int:
         if code == 0:
             print(text)
         return 0
+    if cmd == "reply-under":
+        # reply-under SHOT — промпт в stdin. Печатает реплику под ним или пусто.
+        if len(argv) < 3:
+            print("reply-under SHOT", file=sys.stderr)
+            return 2
+        text = reply_under_prompt(transcript_lines(Path(argv[2])), sys.stdin.read())
+        if text:
+            print(text)
+        return 0
     print(
         "usage: resolve|selected|palette-ok|newest|mine|inventory|names-changed|other|busy|"
         "composer-pos|palette-open|show|created-since|handoff-ok|"
         "is-archived|archive-pos|discard-pos|menu-pos|stop-pos|anchor|convert-ok|"
         "convert-this-computer|run-on-self-hosted|convert-missing-paths|convert-blocked|overlay-scan|"
-        "send-landed|send-block|reply|reply-current|"
+        "send-landed|send-block|reply|reply-current|reply-under|"
         "mcp-list|mcp-row-pos|mcp-toggle|mcp-done-pos|mcp-merge-json|"
         "agents-settings|agents-settings-bottom|settings-pos",
         file=sys.stderr,

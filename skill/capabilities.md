@@ -146,14 +146,16 @@ resume` is not a substitute. The review is
 ### send-reply
 
 `scripts/stand.sh send-reply --id bc-… 'text'` runs `composer-send` and
-then prints the new indexed assistant segment. Without `--id` and
-without `--current` it exits 2 before a click and before reading the
-index. Archive protection runs before the snapshot of the previous
-segment. A failed send does not start the wait. `--dry-run` does not
-wait. The printed text must differ from the segment that was already
-there. The same text is not printed. The wait is
+then prints the new reply. Without `--id` and without `--current` it
+exits 2 before a click and before reading. Archive protection runs
+before the snapshot of the previous segment. A failed send does not
+start the wait. `--dry-run` does not wait. The index is read first. When
+its assistant segment is unchanged, the command reads the open tab: the
+lines under the text just sent, twice in a row. The tab stays open
+during that read and is focused back afterwards. `--stay` leaves it on
+the target. The same previous segment is not printed. The wait is
 `CURSOR_STAND_REPLY_WAIT_SEC` seconds, 180 by default. On timeout the
-command exits 4 and does not print the previous segment.
+command exits 4.
 
 ### wait-worker
 

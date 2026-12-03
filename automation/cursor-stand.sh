@@ -2180,9 +2180,10 @@ cmd_composer_send() {
 
 cmd_send_reply() {
   # send-reply (--id bc-… | --current) [--dry-run] [--stay] [текст]
-  # Адрес и защита — до снимка прежнего ответа. Печатает кусок assistant,
-  # который появился после успешной отправки. Прежний кусок не печатает.
-  local expect="" dry=0 current=0
+  # Адрес и защита — до снимка прежнего ответа. Печатает новый кусок
+  # индекса или реплику под отправленным текстом на открытой вкладке.
+  # Два одинаковых чтения экрана подряд. Прежний кусок не печатает.
+  local expect="" dry=0 current=0 user_stay=0
   local -a pass=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -2195,7 +2196,7 @@ cmd_send_reply() {
         current=1
         pass+=(--current)
         shift ;;
-      --stay) pass+=(--stay); shift ;;
+      --stay) user_stay=1; pass+=(--stay); shift ;;
       --dry-run) dry=1; pass+=(--dry-run); shift ;;
       --) shift; break ;;
       -*) echo "send-reply: неизвестный флаг $1" >&2; exit 2 ;;
@@ -2225,25 +2226,50 @@ cmd_send_reply() {
   id=$(printf '%s\n' "$resolved" | sed -n '1p')
   name=$(printf '%s\n' "$resolved" | sed -n '2p')
   archive_protection_ok "$id" "${name:-}" || exit 1
-  local before now i
+  local before now i seen stable shot prev prompt
   before=$(python3 "$GLASS_AGENTS" reply-current --id "$id")
+  prev=$(python3 "$GLASS_AGENTS" selected | head -1)
+  prompt=$(printf '%s' "$*")
+  # Вкладка остаётся открытой, пока читаем экран. Возврат — после ответа.
+  if [ "$user_stay" != 1 ]; then
+    pass+=(--stay)
+  fi
   set +e
   cmd_composer_send "${pass[@]}" "$@"
   local send_rc=$?
   set -e
   if [ "$send_rc" != 0 ]; then
+    send_reply_restore "$user_stay" "$prev" "$id"
     return "$send_rc"
   fi
+  stable=""
   for i in $(seq 1 "$REPLY_WAIT_SEC"); do
     now=$(python3 "$GLASS_AGENTS" reply-current --id "$id")
     if [ -n "$now" ] && [ "$now" != "$before" ]; then
       printf '%s\n' "$now"
+      send_reply_restore "$user_stay" "$prev" "$id"
       return 0
     fi
+    shot=$(cmd_shot)
+    seen=$(printf '%s' "$prompt" | python3 "$GLASS_AGENTS" reply-under "$shot")
+    if [ -n "$seen" ] && [ "$seen" = "$stable" ]; then
+      printf '%s\n' "$seen"
+      send_reply_restore "$user_stay" "$prev" "$id"
+      return 0
+    fi
+    stable=$seen
     sleep 1
   done
   echo "send-reply: новый ответ не появился за ${REPLY_WAIT_SEC} с" >&2
+  send_reply_restore "$user_stay" "$prev" "$id"
   return 4
+}
+
+send_reply_restore() {
+  local user_stay=$1 prev=$2 id=$3
+  [ "$user_stay" = 1 ] && return 0
+  [ -n "$prev" ] && [ "$prev" != "$id" ] || return 0
+  glass_focus_bcid "$prev" "$prev" || echo "send-reply: окно осталось на $id" >&2
 }
 
 cmd_pick_display() {

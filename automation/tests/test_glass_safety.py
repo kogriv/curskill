@@ -48,6 +48,7 @@ from automation.glass_agents import (
     last_assistant_text,
     format_reply,
     reply_for_agent,
+    reply_under_prompt,
     main,
 )
 
@@ -975,6 +976,36 @@ class IndexedReplyTests(unittest.TestCase):
             code, text = reply_for_agent(state, "bc-abc")
         self.assertEqual(code, 3)
         self.assertEqual(text, REPLY_NO_ASSISTANT)
+
+
+class ScreenReplyTests(unittest.TestCase):
+    def test_reply_is_the_line_under_the_prompt(self):
+        prompt = (
+            "Это проверка канала. Ничего в репозитории не меняй. "
+            "Инструменты не вызывай. Ответь ровно одним словом: pong"
+        )
+        lines = [
+            (360, "Согласованной очереди больше нет. Новую работу не начинаю."),
+            (450, "Это проверка канала. Ничего в репозитории не меняй. Инструменты не вызывай."),
+            (486, "Ответь ровно одним словом: pong"),
+            (522, "Worked for 145"),
+            (576, "pong"),
+            (594, "& ФО"),
+            (612, "19mago"),
+            (630, "justnow"),
+            (648, "таю 5"),
+            (972, "Set Environment"),
+        ]
+        self.assertEqual(reply_under_prompt(lines, prompt), "pong")
+
+    def test_no_reply_until_a_line_appears_under_the_prompt(self):
+        prompt = "Это проверка канала. Ничего в репозитории не меняй. Инструменты не вызывай."
+        lines = [
+            (360, "Согласованной очереди больше нет."),
+            (450, "Это проверка канала. Ничего в репозитории не меняй. Инструменты не вызывай."),
+            (522, "Worked for 1s"),
+        ]
+        self.assertIsNone(reply_under_prompt(lines, prompt))
 
 
 if __name__ == "__main__":
