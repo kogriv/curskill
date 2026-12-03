@@ -134,7 +134,11 @@ is not clicked.
 input and presses Return, then waits until that tab's turn has started.
 The input is found on the shot. A Move agent dialog cancels the send.
 Another tab is not focused to make the click easier. `agent resume` is
-not a substitute.
+not a substitute. Success today is `status` 1 on that id. The command
+does not print the reply. A turn that was already running counts as
+that success until BL-086. A call without `--id` writes into the
+selected tab until BL-087. The review is
+[AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
 ### wait-worker
 
