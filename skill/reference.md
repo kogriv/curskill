@@ -101,6 +101,14 @@ indexed `assistant:` segment, or exits 3 when the search index has none.
 visible under that text on the open tab. Two identical reads count.
 The same previous segment is not printed. The wait is
 `CURSOR_STAND_REPLY_WAIT_SEC` (default 180); a timeout exits 4.
+On 2026-12-03 a `composer-send` into `rp99` moved the stamp 37 s after
+the start and the command returned at 59 s, after it focused the
+previous tab again. `send-reply` the same day took 62.9 s: the send plus
+the screen read. The other tab can run the same `stand.sh` by its full
+path. `rp99`'s folder had no skill link, so the slash command was not
+there. A target with `status` 1 is refused until that turn ends. The
+return message was recorded here at 15:59 (+07), 2 min 4 s after the
+outbound stamp. [BL-098](docs/backlog/README.md).
 A tab name is not an address: on 2026-12-03 the
 name `rp99` belonged to three rows of one folder, one of them live.
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).

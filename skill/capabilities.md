@@ -139,9 +139,10 @@ the same `privateWorkerId` and `status` 1, is refused before the click.
 Success is a later `lastMessageActivityAtMs`. The input is found on the
 shot. A Move agent dialog cancels the send. After the attempt the
 previous tab is focused again. `--stay` leaves the window on the target;
-`mcp ready` passes it. The command does not print the reply. `agent
-resume` is not a substitute. The review is
-[AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
+`mcp ready` passes it. The command does not print the reply. On
+2026-12-03 the stamp moved 37 s after the start and the command returned
+at 59 s, after that focus. `agent resume` is not a substitute. The
+review is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
 ### send-reply
 
@@ -155,7 +156,8 @@ lines under the text just sent, twice in a row. The tab stays open
 during that read and is focused back afterwards. `--stay` leaves it on
 the target. The same previous segment is not printed. The wait is
 `CURSOR_STAND_REPLY_WAIT_SEC` seconds, 180 by default. On timeout the
-command exits 4.
+command exits 4. On 2026-12-03 this whole command took 62.9 s. That
+figure is the send plus the screen read.
 
 ### wait-worker
 

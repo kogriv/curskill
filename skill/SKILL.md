@@ -312,9 +312,14 @@ sqlite: `scripts/glass.sh show bc-…`, `created-since`, `handoff-ok`,
    `lastMessageActivityAtMs`, not a `status` that was already 1. The
    command does not print the reply. `scripts/glass.sh reply --id bc-…`
    prints the last indexed assistant segment, or exits 3 when that
-   segment is absent.    `scripts/stand.sh send-reply --id bc-…` sends and
+   segment is absent. `scripts/stand.sh send-reply --id bc-…` sends and
    then prints the reply under that text on the open tab. The same
-   previous segment is not printed. The review
+   previous segment is not printed. On 2026-12-03 the stamp moved 37 s
+   after `composer-send` started, and the command returned at 59 s
+   because it focuses the previous tab again. `send-reply` took 62.9 s:
+   the send plus the screen read. The other tab runs the same `stand.sh`
+   by its full path. A target with `status` 1 is refused until that
+   turn ends. The review
    is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 10. Check success (below) on the row after `handoff` returns: `handoff-ok`,
     not a screenshot. Final class=environment → stop. Do not rename. Do
