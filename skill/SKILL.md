@@ -311,7 +311,8 @@ sqlite: `scripts/glass.sh show bc-…`, `created-since`, `handoff-ok`,
    such as `rp99` is not an address. Success is a later
    `lastMessageActivityAtMs`, not a `status` that was already 1. The
    command does not print the reply. `scripts/glass.sh reply --id bc-…`
-   says the profile has no reply text for that id and exits 3. The review
+   prints the last indexed assistant segment, or exits 3 when that
+   segment is absent. The review
    is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 10. Check success (below) on the row after `handoff` returns: `handoff-ok`,
     not a screenshot. Final class=environment → stop. Do not rename. Do

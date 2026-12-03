@@ -218,6 +218,12 @@ def send_block(agents: list[dict], target_id: str) -> tuple[str, str] | None:
 
 REPLY_ABSENT = "Текста ответа этой вкладки в базе профиля нет."
 REPLY_UNNAMED = "В профиле есть записи с этим id, поле реплики не названо."
+REPLY_NO_ASSISTANT = "В индексе поиска нет реплики ассистента этой вкладки."
+REPLY_LIMIT = 4000
+_ROLE_MARK = re.compile(r"(?:^|\n\n)(user|assistant):\n")
+_SECRET_MARK = re.compile(
+    r"(?i)(?:bearer\s+\S+|(?:api[_-]?key|token|password|secret)\s*[:=]\s*\S+|sk-[A-Za-z0-9_\-]{8,})"
+)
 
 
 def profile_reply_status(db: Path, bc_id: str) -> tuple[int, str]:
@@ -236,6 +242,80 @@ def profile_reply_status(db: Path, bc_id: str) -> tuple[int, str]:
     if disk or remote or headers:
         return 3, REPLY_UNNAMED
     return 3, REPLY_ABSENT
+
+
+def conversation_search_db(state_db: Path) -> Path:
+    return state_db.parent / "conversation-search.db"
+
+
+def last_assistant_text(body: str) -> str | None:
+    """Последний кусок после метки assistant. Текст пользователя не возвращается."""
+    if not body:
+        return None
+    marks = list(_ROLE_MARK.finditer(body))
+    last = None
+    for i, mark in enumerate(marks):
+        if mark.group(1) != "assistant":
+            continue
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
+        text = body[mark.end() : end].strip()
+        if text:
+            last = text
+    return last
+
+
+def redact_reply(text: str) -> str:
+    return _SECRET_MARK.sub("***", text)
+
+
+def format_reply(text: str, limit: int = REPLY_LIMIT) -> str:
+    clean = redact_reply(text).strip()
+    if len(clean) <= limit:
+        return clean
+    return clean[:limit].rstrip() + "\n…"
+
+
+def cloud_cache_bodies(state_db: Path, bc_id: str) -> list[str]:
+    """Тела cloud-cache для bc-id, самые свежие первыми. Значения пользователя не логируются."""
+    path = conversation_search_db(state_db)
+    if not path.is_file():
+        return []
+    uri = f"file:{path}?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    try:
+        try:
+            rows = con.execute(
+                """
+                select b.c1
+                from conversations c
+                join conversation_fts_content b on b.id = c.fts_rowid
+                where c.id = ? and c.source = 'cloud-cache'
+                order by c.updated_at desc
+                """,
+                (bc_id,),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+    finally:
+        con.close()
+    bodies: list[str] = []
+    for (body,) in rows:
+        if isinstance(body, str) and body:
+            bodies.append(body)
+    return bodies
+
+
+def reply_for_agent(state_db: Path, bc_id: str) -> tuple[int, str]:
+    """0 и текст последней реплики ассистента, либо 3 и одна фраза."""
+    saw_body = False
+    for body in cloud_cache_bodies(state_db, bc_id):
+        saw_body = True
+        text = last_assistant_text(body)
+        if text:
+            return 0, format_reply(text)
+    if saw_body:
+        return 3, REPLY_NO_ASSISTANT
+    return profile_reply_status(state_db, bc_id)
 
 
 def _count_key(con: sqlite3.Connection, table: str, column: str, needle: str) -> int:
@@ -2760,7 +2840,7 @@ def main(argv: list[str]) -> int:
         print(f"{hit[0]}\t{hit[1]}")
         return 1
     if cmd == "reply":
-        # reply --id bc-… → фраза и код 3. Тело реплики не печатается.
+        # reply --id bc-… → последняя реплика ассистента из индекса или фраза и код 3.
         args = argv[2:]
         bc = ""
         if len(args) >= 2 and args[0] == "--id":
@@ -2771,7 +2851,7 @@ def main(argv: list[str]) -> int:
             print("reply --id bc-…", file=sys.stderr)
             return 2
         resolve(load_agents(), bc_id=bc)
-        code, text = profile_reply_status(DB, bc)
+        code, text = reply_for_agent(DB, bc)
         print(text)
         return code
     print(

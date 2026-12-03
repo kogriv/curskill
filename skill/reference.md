@@ -95,8 +95,9 @@ Success is a later `lastMessageActivityAtMs` on that id. A `status` of
 `--current` the command exits 2 before a click. Archive protection and
 a busy `privateWorkerId` refuse before Search Agents. After the attempt
 the previous tab is focused again, unless `--stay` was passed. The reply
-text does not come back: `scripts/glass.sh reply --id` exits 3 and says
-the profile has none. A tab name is not an address: on 2026-12-03 the
+text is a separate command: `scripts/glass.sh reply --id` prints the last
+indexed `assistant:` segment, or exits 3 when the search index has none.
+A tab name is not an address: on 2026-12-03 the
 name `rp99` belonged to three rows of one folder, one of them live.
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 

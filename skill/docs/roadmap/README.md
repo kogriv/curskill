@@ -263,9 +263,12 @@ archive и отказ, если цель или другая неархивна�
 `lastMessageActivityAtMs`. После попытки окно возвращается на прежнюю
 вкладку. `--stay` оставляет его для `mcp ready`.
 
-Повторное чтение профиля не нашло текста ответа local-rc по bc-id.
-`scripts/glass.sh reply --id` печатает эту фразу и выходит 3. Cloud
-Agents API и `agent resume` в этот канал не подставляются.
+В `state.vscdb` текста реплики нет. Он лежит в
+`conversation-search.db`, тело `cloud-cache`.
+`scripts/glass.sh reply --id` печатает последний кусок `assistant:` и
+выходит 0. Нет такого тела — фраза и код 3. Cloud Agents API и
+`agent resume` в этот канал не подставляются. BL-093 и BL-094 закрыты
+03.12.2026, 13:56 (+07).
 
 ## Чего скилл не делает
 

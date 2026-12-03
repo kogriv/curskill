@@ -247,10 +247,13 @@ state, `status`, and `lastMessageActivityAtMs` for that id.
 
 ### reply
 
-`scripts/glass.sh reply --id bc-…` prints one sentence and exits 3: the
-profile has no reply text for that id. It does not click, it does not
-OCR a paragraph, and it does not call the Cloud Agents API. A stored
-value is not printed. `composer-send` does not call this command.
+`scripts/glass.sh reply --id bc-…` prints the last `assistant:` segment
+from `conversation-search.db` for that id and exits 0. A `user:` segment
+is not printed. Secret-shaped tokens are replaced with `***`. Output
+longer than 4000 characters is cut and ends with a `…` line. With no
+indexed body it prints one sentence and exits 3. It does not click, it
+does not OCR a paragraph, and it does not call the Cloud Agents API.
+`composer-send` does not call this command.
 
 ### newest
 

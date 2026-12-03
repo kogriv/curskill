@@ -44,6 +44,10 @@ from automation.glass_agents import (
     profile_reply_status,
     REPLY_ABSENT,
     REPLY_UNNAMED,
+    REPLY_NO_ASSISTANT,
+    last_assistant_text,
+    format_reply,
+    reply_for_agent,
     main,
 )
 
@@ -917,6 +921,60 @@ class ReplyStatusTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(buf.getvalue().strip(), REPLY_ABSENT)
         self.assertNotIn("SECRET-REPLY", buf.getvalue())
+
+
+class IndexedReplyTests(unittest.TestCase):
+    def test_last_assistant_segment_keeps_paragraphs(self):
+        body = "user:\nвопрос\n\nassistant:\nпервый абзац\n\nвторой абзац\n\nassistant:\nитог"
+        self.assertEqual(last_assistant_text(body), "итог")
+        self.assertEqual(
+            last_assistant_text("assistant:\nпервый абзац\n\nвторой абзац"),
+            "первый абзац\n\nвторой абзац",
+        )
+
+    def test_user_text_is_not_the_reply(self):
+        self.assertIsNone(last_assistant_text("user:\ntoken=usersecret"))
+
+    def test_secrets_are_masked_and_the_print_is_capped(self):
+        self.assertEqual(format_reply("видно token=abc конец"), "видно *** конец")
+        capped = format_reply("a" * 5000)
+        self.assertTrue(capped.endswith("\n…"))
+        self.assertLessEqual(len(capped), 4000 + 2)
+
+    def _search_db(self, directory: Path, body: str) -> Path:
+        state = directory / "state.vscdb"
+        state.write_bytes(b"")
+        search = directory / "conversation-search.db"
+        con = sqlite3.connect(search)
+        con.execute(
+            "create table conversations (fts_rowid integer, source text, id text, updated_at integer)"
+        )
+        con.execute("create table conversation_fts_content (id integer, c1 text)")
+        con.execute(
+            "insert into conversations values (1, 'cloud-cache', 'bc-abc', 10)"
+        )
+        con.execute("insert into conversation_fts_content values (1, ?)", (body,))
+        con.commit()
+        con.close()
+        return state
+
+    def test_reply_prints_the_assistant_segment_only(self):
+        with tempfile.TemporaryDirectory() as raw:
+            state = self._search_db(
+                Path(raw),
+                "user:\ntoken=usersecret\n\nassistant:\nготово token=abc",
+            )
+            code, text = reply_for_agent(state, "bc-abc")
+        self.assertEqual(code, 0)
+        self.assertEqual(text, "готово ***")
+        self.assertNotIn("usersecret", text)
+
+    def test_body_without_assistant_exits_3(self):
+        with tempfile.TemporaryDirectory() as raw:
+            state = self._search_db(Path(raw), "user:\nтолько вопрос")
+            code, text = reply_for_agent(state, "bc-abc")
+        self.assertEqual(code, 3)
+        self.assertEqual(text, REPLY_NO_ASSISTANT)
 
 
 if __name__ == "__main__":
