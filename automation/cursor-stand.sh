@@ -36,7 +36,7 @@
 #   cursor-stand.sh mcp ready NAME --id bc-…     # вкладка local-rc видит сервер
 #   cursor-stand.sh settings agents              # Settings → Agents, только чтение
 #   cursor-stand.sh wait-worker /path/to/project   # ждать private worker папки (не печатать cmdline)
-#   cursor-stand.sh composer-send              # Return в композер текущей вкладки (resend)
+#   cursor-stand.sh composer-send --id bc-…    # Return в поле этой вкладки; без --id код 2, клика нет
 #   cursor-stand.sh pick-display               # auto|xorg|xvfb — что выбрал бы stand_pick_xserver
 #   cursor-stand.sh park          # Cursor стенда; экран и VNC остаются
 #   cursor-stand.sh down          # park + x11vnc
@@ -2020,65 +2020,132 @@ cmd_wait_worker() {
   return 1
 }
 
+# После отправки вернуть вкладку, которая была открыта до фокуса.
+# --stay оставляет окно на цели. Неудачный возврат не затирает код отправки.
+composer_send_finish() {
+  local rc=$1 target=$2 prev=$3 prev_name=$4 stay=$5
+  if [ "$stay" = 1 ] || [ -z "$prev" ] || [ "$prev" = "$target" ]; then
+    return "$rc"
+  fi
+  if glass_focus_bcid "$prev" "${prev_name:-$prev}"; then
+    return "$rc"
+  fi
+  echo "composer-send: окно осталось на $target" >&2
+  return "$rc"
+}
+
 # Повторный send в композер УЖЕ открытой вкладки. Не New Chat.
 # Координаты = cmd_handoff (glass 1920×1080 @ 0,0). Опциональный текст — вставка.
 cmd_composer_send() {
-  # composer-send [--id bc-…] [--dry-run] [текст]
-  # Return в поле ввода открытой вкладки glass (resend после worker-not-ready).
-  # Поле ищется по снимку (новый чат / переписка), не фиксированной точкой:
-  # 960,545 в переписке — середина ленты, текст уходил мимо (07.10.2026).
-  local expect="" dry=0 sel shot pos x y
+  # composer-send (--id bc-… | --current) [--dry-run] [--stay] [текст]
+  # Без адреса — выход 2 до adopt и до клика. Защита archive и занятый
+  # воркер — до Search Agents. Успех — сдвиг lastMessageActivityAtMs.
+  local expect="" dry=0 current=0 stay=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --id) expect=${2:-}; shift 2 ;;
+      --id)
+        [ $# -ge 2 ] || { echo "composer-send: --id ждёт bc-id" >&2; exit 2; }
+        expect=$2; shift 2 ;;
+      --current) current=1; shift ;;
+      --stay) stay=1; shift ;;
       --dry-run) dry=1; shift ;;
+      --) shift; break ;;
+      -*) echo "composer-send: неизвестный флаг $1" >&2; exit 2 ;;
       *) break ;;
     esac
   done
+  if [ -n "$expect" ] && [ "$current" = 1 ]; then
+    echo "composer-send: нужен один из --id или --current" >&2
+    exit 2
+  fi
+  if [ -z "$expect" ] && [ "$current" != 1 ]; then
+    echo "composer-send: нужен --id или --current" >&2
+    exit 2
+  fi
+  if [ "$current" = 1 ]; then
+    expect=$(python3 "$GLASS_AGENTS" selected | head -1)
+    [ -n "$expect" ] || { echo "composer-send: нет выделенной вкладки" >&2; exit 1; }
+    echo "composer-send: --current $expect"
+  fi
+  local resolved rname
+  resolved=$(python3 "$GLASS_AGENTS" resolve --id "$expect") || exit 1
+  expect=$(printf '%s\n' "$resolved" | sed -n '1p')
+  rname=$(printf '%s\n' "$resolved" | sed -n '2p')
+  archive_protection_ok "$expect" "${rname:-}" || exit 1
+  local block_line="" block_rc=0 kind other
+  set +e
+  block_line=$(python3 "$GLASS_AGENTS" send-block "$expect")
+  block_rc=$?
+  set -e
+  if [ "$block_rc" != 0 ]; then
+    kind=${block_line%%$'\t'*}
+    other=${block_line#*$'\t'}
+    if [ "$kind" = "self" ]; then
+      echo "composer-send: ход уже идёт у $other — не кликаю" >&2
+    else
+      echo "composer-send: воркер занят вкладкой $other — не кликаю" >&2
+    fi
+    exit 1
+  fi
   adopt_if_live || load_state || { echo "стенд не поднят — сначала up" >&2; exit 1; }
   export DISPLAY="$DISP"
   agents_window >/dev/null || exit 1
-  if [ -n "$expect" ]; then
-    local resolved rname
-    resolved=$(python3 "$GLASS_AGENTS" resolve --id "$expect") || exit 1
-    expect=$(printf '%s\n' "$resolved" | sed -n '1p')
-    rname=$(printf '%s\n' "$resolved" | sed -n '2p')
-    glass_focus_bcid "$expect" "${rname:-$expect}" || exit 1
-    sel=$(python3 "$GLASS_AGENTS" selected | head -1)
-    [ "$sel" = "$expect" ] || { echo "composer-send: открыта '$sel', ждали $expect — не отправляю" >&2; exit 1; }
+  local prev_id prev_name sel shot pos x y
+  prev_id=$(python3 "$GLASS_AGENTS" selected | head -1 || true)
+  prev_name=$(python3 "$GLASS_AGENTS" resolve --id "$prev_id" 2>/dev/null | sed -n '2p' || true)
+  if ! glass_focus_bcid "$expect" "${rname:-$expect}"; then
+    composer_send_finish 1 "$expect" "$prev_id" "$prev_name" "$stay" || true
+    return 1
+  fi
+  sel=$(python3 "$GLASS_AGENTS" selected | head -1)
+  if [ "$sel" != "$expect" ]; then
+    echo "composer-send: открыта '$sel', ждали $expect — не отправляю" >&2
+    composer_send_finish 1 "$expect" "$prev_id" "$prev_name" "$stay" || true
+    return 1
   fi
   mkdir -p "$VAR/shots"
   shot=$(stand_dismiss_overlays _composer) || {
     echo "composer-send: диалог Move agent while working — не отправляю" >&2
-    exit 1
+    composer_send_finish 1 "$expect" "$prev_id" "$prev_name" "$stay" || true
+    return 1
   }
   pos=$(python3 "$GLASS_AGENTS" composer-pos "$shot" "$(hostname)") || {
     shot=$(stand_dismiss_overlays _composer2) || true
     pos=$(python3 "$GLASS_AGENTS" composer-pos "$shot" "$(hostname)") || {
       echo "composer-send: не узнал экран (ни новый чат, ни переписка @ $(hostname)) — не кликаю; см. $shot" >&2
-      exit 1
+      composer_send_finish 1 "$expect" "$prev_id" "$prev_name" "$stay" || true
+      return 1
     }
   }
   read -r x y <<<"$pos"
   if [ "$dry" = 1 ]; then
     echo "composer-send: поле ввода $x,$y (dry-run, ничего не нажато)"
-    return 0
+    composer_send_finish 0 "$expect" "$prev_id" "$prev_name" "$stay"
+    return
   fi
+  local before_ms before_updated
+  before_ms=$(python3 "$GLASS_AGENTS" show "$expect" | sed -n 's/^lastMessageActivityAtMs=//p')
+  before_updated=$(python3 "$GLASS_AGENTS" show "$expect" | sed -n 's/^updatedAt=//p')
+  [ -n "$before_ms" ] || before_ms="-"
+  [ -n "$before_updated" ] || before_updated="-"
+  # updatedAt запомнен рядом со штампом. Успех решает только lastMessageActivityAtMs.
+  : "$before_updated"
   DISPLAY="$DISP" xdotool mousemove --sync "$x" "$y" click --clearmodifiers 1
   sleep 0.2
   if [ $# -gt 0 ]; then
-    clip_paste "$*" || exit 1
+    clip_paste "$*" || {
+      composer_send_finish 1 "$expect" "$prev_id" "$prev_name" "$stay" || true
+      return 1
+    }
     sleep 0.2
   fi
   DISPLAY="$DISP" xdotool key --clearmodifiers Return
   echo "composer-send на $DISP ($x,$y)"
-  local sent_id="$expect" i saw=0 show pw
-  if [ -z "$sent_id" ]; then
-    sent_id=$(python3 "$GLASS_AGENTS" selected | head -1)
-  fi
-  [ -n "$sent_id" ] || { echo "composer-send: нет id вкладки" >&2; return 1; }
+  local sent_id="$expect" i saw=0 show pw after_ms
   for i in $(seq 1 "$SQLITE_UI_WAIT_SEC"); do
-    if python3 "$GLASS_AGENTS" busy "$(hostname)" | awk -F '\t' -v id="$sent_id" '$1==id {found=1} END{exit !found}'; then
+    after_ms=$(python3 "$GLASS_AGENTS" show "$sent_id" | sed -n 's/^lastMessageActivityAtMs=//p')
+    [ -n "$after_ms" ] || after_ms="-"
+    if python3 "$GLASS_AGENTS" send-landed "$before_ms" "$after_ms"; then
       saw=1
       break
     fi
@@ -2086,6 +2153,7 @@ cmd_composer_send() {
   done
   if [ "$saw" != 1 ]; then
     echo "composer-send: ход $sent_id не начался за ${SQLITE_UI_WAIT_SEC} с" >&2
+    composer_send_finish 1 "$sent_id" "$prev_id" "$prev_name" "$stay" || true
     return 1
   fi
   show=$(python3 "$GLASS_AGENTS" show "$sent_id" 2>/dev/null || true)
@@ -2098,10 +2166,13 @@ cmd_composer_send() {
       *"'$ws"*|*"$ws"*) ;;
       *)
         echo "composer-send: воркер вкладки $sent_id не содержит папку $ws" >&2
+        composer_send_finish 1 "$sent_id" "$prev_id" "$prev_name" "$stay" || true
         return 1 ;;
     esac
   fi
   echo "composer-send: ход начался у $sent_id"
+  composer_send_finish 0 "$sent_id" "$prev_id" "$prev_name" "$stay"
+  return
 }
 
 cmd_pick_display() {
@@ -2778,7 +2849,7 @@ mcp_ready_tab() {
   esac
   local probe=""
   probe=$(mcp_probe_file "$json_hit" "$name" || true)
-  cmd_composer_send --id "$id" \
+  cmd_composer_send --stay --id "$id" \
     "If the MCP namespace $name is available, reply with exactly MCP-SEEN. If you have tool curskill_probe_ping, call it and reply with exactly its text. Otherwise reply with exactly MCP-MISSING." \
     || return 1
   local i

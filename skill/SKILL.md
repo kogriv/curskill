@@ -307,11 +307,12 @@ sqlite: `scripts/glass.sh show bc-…`, `created-since`, `handoff-ok`,
    `wait-worker.sh /the/same/path`, then `stand.sh composer-send --id <bc-id>`.
    Not a second New Chat, not a second `handoff` in parallel. If the
    screen is not recognized, the command does not click: `shot`, then
-   read it. Do not type coordinates. `composer-send` does not print the
-   other tab's reply. A `status` of 1 that was already set is not proof
-   the new text landed (BL-086). Pass `--id`. A name such as `rp99` is
-   not an address. The review is
-   [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
+   read it. Do not type coordinates. Pass `--id` or `--current`. A name
+   such as `rp99` is not an address. Success is a later
+   `lastMessageActivityAtMs`, not a `status` that was already 1. The
+   command does not print the reply. `scripts/glass.sh reply --id bc-…`
+   says the profile has no reply text for that id and exits 3. The review
+   is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 10. Check success (below) on the row after `handoff` returns: `handoff-ok`,
     not a screenshot. Final class=environment → stop. Do not rename. Do
     not repeat the same clicks. An environment row while `convert-ok` is
@@ -623,9 +624,8 @@ Runtime, shots, `state.env`, and `hold` live in `$PROFILE/var`, outside git.
 The development order and the reasons are in
 [skill/docs/roadmap/README.md](docs/roadmap/README.md). Open work is the
 backlog rows whose status is not done. On 2026-12-03 that is BL-074,
-which waits for a free stand start, BL-075, which waits for a machine
-with AMD, Intel, or Wayland, and BL-086…BL-092, the send-into-another-tab
-review. BL-091 stays until BL-090 has a result. BL-067 is done: `agent worker start` did not
+which waits for a free stand start, and BL-075, which waits for a machine
+with AMD, Intel, or Wayland. BL-086…BL-092 are done. BL-067 is done: `agent worker start` did not
 create a stand-profile tab, and handoff still opens `local-rc`. Do not
 start a backlog row from this file. Start one only when the person asked
 for that row.

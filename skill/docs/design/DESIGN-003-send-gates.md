@@ -1,5 +1,7 @@
 # DESIGN-003. Ворота отправки в другую вкладку
 
+Сделано 03.12.2026, 13:31 (+07): BL-086, BL-087, BL-088, BL-089, BL-092.
+
 Закрывает [GAP-007](../gaps/GAP-007-send-already-busy.md),
 [GAP-008](../gaps/GAP-008-send-address-and-protection.md) и
 [GAP-009](../gaps/GAP-009-send-shared-worker.md).

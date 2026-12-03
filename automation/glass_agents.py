@@ -150,6 +150,103 @@ def show_agent(a: dict) -> None:
     print(f"repoUrl={a.get('repoUrl')!r}")
     print(f"status={a.get('status')!r}")
     print(f"isArchived={a.get('isArchived')!r}")
+    print(f"privateWorkerId={a.get('privateWorkerId') or ''}")
+    print(f"lastMessageActivityAtMs={format_activity_ms(a.get('lastMessageActivityAtMs'))}")
+    print(f"updatedAt={format_activity_ms(a.get('updatedAt'))}")
+
+
+def activity_ms(value) -> int | None:
+    """Миллисекунды хода. Пусто, None и нечисло — отсутствие поля."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value).strip()
+    if text in ("", "None", "null", "-"):
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def format_activity_ms(value) -> str:
+    got = activity_ms(value)
+    return "" if got is None else str(got)
+
+
+def send_landed(before: dict, after: dict) -> bool:
+    """Новый ход — строго больший lastMessageActivityAtMs.
+
+    Пустое поле, ставшее числом, тоже сдвиг. Тот же штамп при status 1
+    успехом не является. Сдвиг updatedAt при том же штампе хода — тоже нет.
+    """
+    before_ms = activity_ms(before.get("lastMessageActivityAtMs"))
+    after_ms = activity_ms(after.get("lastMessageActivityAtMs"))
+    if after_ms is None:
+        return False
+    if before_ms is None:
+        return True
+    return after_ms > before_ms
+
+
+def send_block(agents: list[dict], target_id: str) -> tuple[str, str] | None:
+    """Кого нельзя перебивать кликом: ('self'|'other', bc-id) или None.
+
+    Своя строка со status 1 блокирует раньше соседа. Сосед — другая
+    неархивная строка с тем же privateWorkerId и status 1. Разные
+    privateWorkerId друг друга не блокируют.
+    """
+    hits = [a for a in agents if a.get("bcId") == target_id]
+    if len(hits) != 1:
+        raise SystemExit(f"send-block: нет сессии {target_id}")
+    target = hits[0]
+    if target.get("status") == 1:
+        return ("self", str(target.get("bcId") or target_id))
+    worker = target.get("privateWorkerId") or ""
+    if not worker:
+        return None
+    for other in agents:
+        if other.get("bcId") == target_id:
+            continue
+        if other.get("isArchived") or other.get("isKilled"):
+            continue
+        if other.get("privateWorkerId") == worker and other.get("status") == 1:
+            return ("other", str(other.get("bcId") or ""))
+    return None
+
+
+REPLY_ABSENT = "Текста ответа этой вкладки в базе профиля нет."
+REPLY_UNNAMED = "В профиле есть записи с этим id, поле реплики не названо."
+
+
+def profile_reply_status(db: Path, bc_id: str) -> tuple[int, str]:
+    """Код 3 и одна фраза. Значения ключей не читаются и не печатаются."""
+    uid = bc_id.removeprefix("bc-").strip()
+    if not uid:
+        raise SystemExit("reply: нужен --id")
+    uri = f"file:{db}?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    try:
+        disk = _count_key(con, "cursorDiskKV", "key", uid)
+        remote = _count_key(con, "remoteAgentHeaders", "sessionId", uid)
+        headers = _count_key(con, "composerHeaders", "composerId", uid)
+    finally:
+        con.close()
+    if disk or remote or headers:
+        return 3, REPLY_UNNAMED
+    return 3, REPLY_ABSENT
+
+
+def _count_key(con: sqlite3.Connection, table: str, column: str, needle: str) -> int:
+    try:
+        row = con.execute(
+            f"select count(*) from {table} where instr({column}, ?) > 0",
+            (needle,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return 0
+    return int(row[0] if row else 0)
 
 
 def resolve(
@@ -2644,11 +2741,45 @@ def main(argv: list[str]) -> int:
             return 1
         print(reason)
         return 0
+    if cmd == "send-landed":
+        # send-landed BEFORE AFTER → 0, если штамп хода сдвинулся. «-» — поля не было.
+        if len(argv) < 4:
+            print("send-landed BEFORE AFTER", file=sys.stderr)
+            return 2
+        before = {"lastMessageActivityAtMs": argv[2]}
+        after = {"lastMessageActivityAtMs": argv[3]}
+        return 0 if send_landed(before, after) else 1
+    if cmd == "send-block":
+        # send-block bc-… → пусто и 0, либо «self|other <tab> bc-id» и 1. Текста нет.
+        if len(argv) < 3:
+            print("send-block bc-…", file=sys.stderr)
+            return 2
+        hit = send_block(load_agents(), argv[2])
+        if not hit:
+            return 0
+        print(f"{hit[0]}\t{hit[1]}")
+        return 1
+    if cmd == "reply":
+        # reply --id bc-… → фраза и код 3. Тело реплики не печатается.
+        args = argv[2:]
+        bc = ""
+        if len(args) >= 2 and args[0] == "--id":
+            bc = args[1]
+        elif len(args) == 1 and not args[0].startswith("-"):
+            bc = args[0]
+        else:
+            print("reply --id bc-…", file=sys.stderr)
+            return 2
+        resolve(load_agents(), bc_id=bc)
+        code, text = profile_reply_status(DB, bc)
+        print(text)
+        return code
     print(
         "usage: resolve|selected|palette-ok|newest|mine|inventory|names-changed|other|busy|"
         "composer-pos|palette-open|show|created-since|handoff-ok|"
         "is-archived|archive-pos|discard-pos|menu-pos|stop-pos|anchor|convert-ok|"
         "convert-this-computer|run-on-self-hosted|convert-missing-paths|convert-blocked|overlay-scan|"
+        "send-landed|send-block|reply|"
         "mcp-list|mcp-row-pos|mcp-toggle|mcp-done-pos|mcp-merge-json|"
         "agents-settings|agents-settings-bottom|settings-pos",
         file=sys.stderr,

@@ -1,7 +1,7 @@
 # GAP-010. В профиле нет текста ответа local-rc
 
-Статус: открыт [BL-090](../backlog/README.md). Чтение текста —
-[BL-091](../backlog/README.md), оно ждёт эту запись.
+Статус: закрыт [BL-090](../backlog/README.md),
+[BL-091](../backlog/README.md).
 
 ## Факты
 
@@ -32,5 +32,22 @@
 ## Не это
 
 Локальный черновик без bc-id этим гэпом не закрыт. У такого черновика
-`composerData` может быть. Команда ответа для него не обещана, пока
-BL-090 не разделит черновик и bc-id.
+`composerData` может быть. Команда `reply` такой черновик не читает.
+
+## Как закрыто
+
+03.12.2026, 13:31 (+07), то же чтение без клика. По uuid
+`2a154065`: ноль ключей `cursorDiskKV`, ноль строк `remoteAgentHeaders`,
+ноль строк `composerHeaders`, чей `composerId` содержит этот uuid.
+Колонки этих таблиц — key/value, sessionId/hostKey/updatedAtMs/value и
+composerId/workspaceId/createdAt/lastUpdatedAt/isArchived/isSubagent/
+recency/checkpointAt/subagentTypeName/value. Значения не читались.
+`status`, `lastMessageActivityAtMs`, `updatedAt` и `rowUpdatedAtMs` у
+неархивных строк — целые числа. Поля реплики среди них нет.
+
+Текста ответа local-rc по bc-id в профиле нет. `scripts/glass.sh reply
+--id` печатает «Текста ответа этой вкладки в базе профиля нет.» и
+выходит 3. Если в имени ключа встретится этот id, команда печатает, что
+поле реплики не названо, и значение не показывает. OCR абзаца и API не
+используются. Печать самой реплики откроется, когда место будет названо
+отдельным чтением.

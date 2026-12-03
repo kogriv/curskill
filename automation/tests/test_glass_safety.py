@@ -1,9 +1,12 @@
 """Чистые проверки без glass и без tesseract, кроме тоггла на пустом снимке."""
 from __future__ import annotations
 
+import io
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,6 +39,12 @@ from automation.glass_agents import (
     server_name_from_id,
     sidebar_row_matches,
     turn_still_planning,
+    send_landed,
+    send_block,
+    profile_reply_status,
+    REPLY_ABSENT,
+    REPLY_UNNAMED,
+    main,
 )
 
 
@@ -812,6 +821,102 @@ class ContinueOnTests(unittest.TestCase):
         pos = continue_on_this_computer(words, "/tmp/curskill-bl084-20261201")
         self.assertEqual(pos, (665, 1025))
         self.assertNotEqual(find_anchor(words, "convert-self-hosted"), pos)
+
+
+class SendLandedTests(unittest.TestCase):
+    def test_same_stamp_while_running_is_not_a_new_turn(self):
+        row = {"lastMessageActivityAtMs": 100, "updatedAt": 100, "status": 1}
+        self.assertFalse(send_landed(row, dict(row)))
+
+    def test_later_stamp_is_a_new_turn(self):
+        before = {"lastMessageActivityAtMs": 100, "status": 2}
+        after = {"lastMessageActivityAtMs": 180, "status": 1}
+        self.assertTrue(send_landed(before, after))
+
+    def test_missing_stamp_that_appears_is_a_new_turn(self):
+        self.assertTrue(send_landed({"status": 2}, {"lastMessageActivityAtMs": 5}))
+        self.assertTrue(send_landed({"lastMessageActivityAtMs": "-"}, {"lastMessageActivityAtMs": "5"}))
+
+    def test_updated_at_alone_is_not_a_new_turn(self):
+        before = {"lastMessageActivityAtMs": 100, "updatedAt": 100, "status": 1}
+        after = {"lastMessageActivityAtMs": 100, "updatedAt": 250, "status": 1}
+        self.assertFalse(send_landed(before, after))
+
+    def test_empty_after_is_not_a_new_turn(self):
+        self.assertFalse(send_landed({"lastMessageActivityAtMs": 100}, {"lastMessageActivityAtMs": None}))
+
+
+class SendBlockTests(unittest.TestCase):
+    def test_target_already_running_blocks_itself(self):
+        agents = [
+            {"bcId": "bc-self", "status": 1, "privateWorkerId": "w", "isArchived": False},
+            {"bcId": "bc-other", "status": 2, "privateWorkerId": "w", "isArchived": False},
+        ]
+        self.assertEqual(send_block(agents, "bc-self"), ("self", "bc-self"))
+
+    def test_other_live_tab_on_the_same_worker_blocks(self):
+        agents = [
+            {"bcId": "bc-target", "status": 3, "privateWorkerId": "w", "isArchived": False},
+            {"bcId": "bc-busy", "status": 1, "privateWorkerId": "w", "isArchived": False},
+        ]
+        self.assertEqual(send_block(agents, "bc-target"), ("other", "bc-busy"))
+
+    def test_another_worker_does_not_block(self):
+        agents = [
+            {"bcId": "bc-target", "status": 3, "privateWorkerId": "w1", "isArchived": False},
+            {"bcId": "bc-busy", "status": 1, "privateWorkerId": "w2", "isArchived": False},
+        ]
+        self.assertIsNone(send_block(agents, "bc-target"))
+
+    def test_archived_and_killed_neighbours_do_not_block(self):
+        agents = [
+            {"bcId": "bc-target", "status": 3, "privateWorkerId": "w", "isArchived": False},
+            {"bcId": "bc-arch", "status": 1, "privateWorkerId": "w", "isArchived": True},
+            {"bcId": "bc-dead", "status": 1, "privateWorkerId": "w", "isKilled": True},
+        ]
+        self.assertIsNone(send_block(agents, "bc-target"))
+
+
+class ReplyStatusTests(unittest.TestCase):
+    def _db(self, directory: Path, key: str, value: str) -> Path:
+        db = directory / "state.vscdb"
+        con = sqlite3.connect(db)
+        con.execute("create table cursorDiskKV (key text, value text)")
+        con.execute("create table remoteAgentHeaders (sessionId text, value text)")
+        con.execute("create table composerHeaders (composerId text, value text)")
+        con.execute("insert into cursorDiskKV values (?, ?)", (key, value))
+        con.commit()
+        con.close()
+        return db
+
+    def test_absent_reply_does_not_print_stored_text(self):
+        with tempfile.TemporaryDirectory() as raw:
+            db = self._db(Path(raw), "bubble-local", "SECRET-REPLY")
+            code, text = profile_reply_status(db, "bc-2a154065-8d7c-4ca6-a739-c44c0bcc7156")
+        self.assertEqual(code, 3)
+        self.assertEqual(text, REPLY_ABSENT)
+        self.assertNotIn("SECRET-REPLY", text)
+
+    def test_unnamed_key_does_not_print_its_value(self):
+        with tempfile.TemporaryDirectory() as raw:
+            db = self._db(Path(raw), "note-2a154065-8d7c-4ca6-a739-c44c0bcc7156", "SECRET-REPLY")
+            code, text = profile_reply_status(db, "bc-2a154065-8d7c-4ca6-a739-c44c0bcc7156")
+        self.assertEqual(code, 3)
+        self.assertEqual(text, REPLY_UNNAMED)
+        self.assertNotIn("SECRET-REPLY", text)
+
+    def test_reply_command_uses_the_absent_phrase(self):
+        with tempfile.TemporaryDirectory() as raw:
+            db = self._db(Path(raw), "bubble-local", "SECRET-REPLY")
+            agent = {"bcId": "bc-abc", "name": "n"}
+            buf = io.StringIO()
+            with patch("automation.glass_agents.load_agents", return_value=[agent]), patch(
+                "automation.glass_agents.DB", db
+            ), redirect_stdout(buf):
+                code = main(["ga", "reply", "--id", "bc-abc"])
+        self.assertEqual(code, 3)
+        self.assertEqual(buf.getvalue().strip(), REPLY_ABSENT)
+        self.assertNotIn("SECRET-REPLY", buf.getvalue())
 
 
 if __name__ == "__main__":

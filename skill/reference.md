@@ -90,10 +90,14 @@ scripts/stand.sh composer-send --id bc-…             # resend into this tab
 it refuses when another tab is open (otherwise the text goes into someone
 else's session).
 
-Success is a `busy` row for that id, which means `status` 1. The reply
-text does not come back. A tab name is not an address: on 2026-12-03 the
-name `rp99` belonged to three rows of one folder, one of them live. The
-review and the open tasks BL-086…BL-092:
+Success is a later `lastMessageActivityAtMs` on that id. A `status` of
+1 that was already set is not that success. Without `--id` and without
+`--current` the command exits 2 before a click. Archive protection and
+a busy `privateWorkerId` refuse before Search Agents. After the attempt
+the previous tab is focused again, unless `--stay` was passed. The reply
+text does not come back: `scripts/glass.sh reply --id` exits 3 and says
+the profile has none. A tab name is not an address: on 2026-12-03 the
+name `rp99` belonged to three rows of one folder, one of them live.
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
 Not a New Chat, not a second `handoff` in parallel, and do not print

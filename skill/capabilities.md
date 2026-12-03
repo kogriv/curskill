@@ -131,20 +131,23 @@ is not clicked.
 ### composer-send
 
 `scripts/stand.sh composer-send --id bc-… 'text'` pastes into that tab's
-input and presses Return, then waits until that tab's turn has started.
-The input is found on the shot. A Move agent dialog cancels the send.
-Another tab is not focused to make the click easier. `agent resume` is
-not a substitute. Success today is `status` 1 on that id. The command
-does not print the reply. A turn that was already running counts as
-that success until BL-086. A call without `--id` writes into the
-selected tab until BL-087. The review is
+input and presses Return. Without `--id` and without `--current` it
+exits 2 before a click. `--current` prints the selected id and then
+sends there. The same protection as archive runs before Search Agents.
+A target that already has `status` 1, or another non-archived row with
+the same `privateWorkerId` and `status` 1, is refused before the click.
+Success is a later `lastMessageActivityAtMs`. The input is found on the
+shot. A Move agent dialog cancels the send. After the attempt the
+previous tab is focused again. `--stay` leaves the window on the target;
+`mcp ready` passes it. The command does not print the reply. `agent
+resume` is not a substitute. The review is
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
 ### wait-worker
 
 `scripts/stand.sh wait-worker /ABS/PROJECT` waits until the private
-worker for that folder is running. The command line of the worker is
-not printed.
+worker for that folder is running. It does not read `status` of other
+tabs. The command line of the worker is not printed.
 
 ### mcp
 
@@ -239,8 +242,15 @@ is `local-draft`. `agent ls` is not the source.
 
 ### show
 
-`scripts/glass.sh show bc-…` prints class, folder, worker, and archive
-state for that id.
+`scripts/glass.sh show bc-…` prints class, folder, worker, archive
+state, `status`, and `lastMessageActivityAtMs` for that id.
+
+### reply
+
+`scripts/glass.sh reply --id bc-…` prints one sentence and exits 3: the
+profile has no reply text for that id. It does not click, it does not
+OCR a paragraph, and it does not call the Cloud Agents API. A stored
+value is not printed. `composer-send` does not call this command.
 
 ### newest
 
