@@ -97,6 +97,10 @@ a busy `privateWorkerId` refuse before Search Agents. After the attempt
 the previous tab is focused again, unless `--stay` was passed. The reply
 text is a separate command: `scripts/glass.sh reply --id` prints the last
 indexed `assistant:` segment, or exits 3 when the search index has none.
+`scripts/stand.sh send-reply --id` sends and waits until that segment
+differs from the snapshot taken before the click. The same text is not
+printed. The wait is `CURSOR_STAND_REPLY_WAIT_SEC` (default 180); a
+timeout exits 4.
 A tab name is not an address: on 2026-12-03 the
 name `rp99` belonged to three rows of one folder, one of them live.
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).

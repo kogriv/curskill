@@ -2854,12 +2854,28 @@ def main(argv: list[str]) -> int:
         code, text = reply_for_agent(DB, bc)
         print(text)
         return code
+    if cmd == "reply-current":
+        # reply-current --id bc-… → кусок assistant или пусто. Фразу отказа не печатает.
+        args = argv[2:]
+        bc = ""
+        if len(args) >= 2 and args[0] == "--id":
+            bc = args[1]
+        elif len(args) == 1 and not args[0].startswith("-"):
+            bc = args[0]
+        else:
+            print("reply-current --id bc-…", file=sys.stderr)
+            return 2
+        resolve(load_agents(), bc_id=bc)
+        code, text = reply_for_agent(DB, bc)
+        if code == 0:
+            print(text)
+        return 0
     print(
         "usage: resolve|selected|palette-ok|newest|mine|inventory|names-changed|other|busy|"
         "composer-pos|palette-open|show|created-since|handoff-ok|"
         "is-archived|archive-pos|discard-pos|menu-pos|stop-pos|anchor|convert-ok|"
         "convert-this-computer|run-on-self-hosted|convert-missing-paths|convert-blocked|overlay-scan|"
-        "send-landed|send-block|reply|"
+        "send-landed|send-block|reply|reply-current|"
         "mcp-list|mcp-row-pos|mcp-toggle|mcp-done-pos|mcp-merge-json|"
         "agents-settings|agents-settings-bottom|settings-pos",
         file=sys.stderr,

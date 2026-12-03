@@ -143,6 +143,18 @@ previous tab is focused again. `--stay` leaves the window on the target;
 resume` is not a substitute. The review is
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
+### send-reply
+
+`scripts/stand.sh send-reply --id bc-… 'text'` runs `composer-send` and
+then prints the new indexed assistant segment. Without `--id` and
+without `--current` it exits 2 before a click and before reading the
+index. Archive protection runs before the snapshot of the previous
+segment. A failed send does not start the wait. `--dry-run` does not
+wait. The printed text must differ from the segment that was already
+there. The same text is not printed. The wait is
+`CURSOR_STAND_REPLY_WAIT_SEC` seconds, 180 by default. On timeout the
+command exits 4 and does not print the previous segment.
+
 ### wait-worker
 
 `scripts/stand.sh wait-worker /ABS/PROJECT` waits until the private

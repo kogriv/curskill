@@ -37,6 +37,7 @@
 #   cursor-stand.sh settings agents              # Settings → Agents, только чтение
 #   cursor-stand.sh wait-worker /path/to/project   # ждать private worker папки (не печатать cmdline)
 #   cursor-stand.sh composer-send --id bc-…    # Return в поле этой вкладки; без --id код 2, клика нет
+#   cursor-stand.sh send-reply --id bc-…       # то же, затем новый кусок assistant; прежний не печатает
 #   cursor-stand.sh pick-display               # auto|xorg|xvfb — что выбрал бы stand_pick_xserver
 #   cursor-stand.sh park          # Cursor стенда; экран и VNC остаются
 #   cursor-stand.sh down          # park + x11vnc
@@ -88,6 +89,8 @@ UI_CALIBRATED="${CURSOR_STAND_UI_CALIBRATED:-3.23}"
 # (rename cur-mql и curskill-e2e, archive curskill-e2e). Потолок 60 с,
 # выход сразу, как sqlite совпал.
 SQLITE_UI_WAIT_SEC="${CURSOR_STAND_SQLITE_UI_WAIT_SEC:-60}"
+# После сдвига штампа индекс ответа обновляется отдельно. 180 с на новый кусок.
+REPLY_WAIT_SEC="${CURSOR_STAND_REPLY_WAIT_SEC:-180}"
 # handoff папку берёт только явным -w. Пустой дефолт — папка не подставляется.
 WORKSPACE_ENV="${CURSOR_STAND_WORKSPACE:-}"
 WORKSPACE="${WORKSPACE_ENV:-}"
@@ -2175,6 +2178,74 @@ cmd_composer_send() {
   return
 }
 
+cmd_send_reply() {
+  # send-reply (--id bc-… | --current) [--dry-run] [--stay] [текст]
+  # Адрес и защита — до снимка прежнего ответа. Печатает кусок assistant,
+  # который появился после успешной отправки. Прежний кусок не печатает.
+  local expect="" dry=0 current=0
+  local -a pass=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --id)
+        [ $# -ge 2 ] || { echo "send-reply: --id ждёт bc-id" >&2; exit 2; }
+        expect=$2
+        pass+=(--id "$2")
+        shift 2 ;;
+      --current)
+        current=1
+        pass+=(--current)
+        shift ;;
+      --stay) pass+=(--stay); shift ;;
+      --dry-run) dry=1; pass+=(--dry-run); shift ;;
+      --) shift; break ;;
+      -*) echo "send-reply: неизвестный флаг $1" >&2; exit 2 ;;
+      *) break ;;
+    esac
+  done
+  if [ -n "$expect" ] && [ "$current" = 1 ]; then
+    echo "send-reply: нужен один из --id или --current" >&2
+    exit 2
+  fi
+  if [ -z "$expect" ] && [ "$current" != 1 ]; then
+    echo "send-reply: нужен --id или --current" >&2
+    exit 2
+  fi
+  if [ "$dry" = 1 ]; then
+    cmd_composer_send "${pass[@]}" "$@"
+    return
+  fi
+  local id name resolved
+  if [ "$current" = 1 ]; then
+    id=$(python3 "$GLASS_AGENTS" selected | head -1)
+    [ -n "$id" ] || { echo "send-reply: нет выделенной вкладки" >&2; exit 1; }
+  else
+    id=$expect
+  fi
+  resolved=$(python3 "$GLASS_AGENTS" resolve --id "$id") || exit 1
+  id=$(printf '%s\n' "$resolved" | sed -n '1p')
+  name=$(printf '%s\n' "$resolved" | sed -n '2p')
+  archive_protection_ok "$id" "${name:-}" || exit 1
+  local before now i
+  before=$(python3 "$GLASS_AGENTS" reply-current --id "$id")
+  set +e
+  cmd_composer_send "${pass[@]}" "$@"
+  local send_rc=$?
+  set -e
+  if [ "$send_rc" != 0 ]; then
+    return "$send_rc"
+  fi
+  for i in $(seq 1 "$REPLY_WAIT_SEC"); do
+    now=$(python3 "$GLASS_AGENTS" reply-current --id "$id")
+    if [ -n "$now" ] && [ "$now" != "$before" ]; then
+      printf '%s\n' "$now"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "send-reply: новый ответ не появился за ${REPLY_WAIT_SEC} с" >&2
+  return 4
+}
+
 cmd_pick_display() {
   echo "display_sh  $STAND_DISPLAY_SH"
   echo "CURSOR_STAND_X  ${CURSOR_STAND_X:-auto}"
@@ -3028,11 +3099,11 @@ cmd_mcp() {
 }
 
 usage() {
-  sed -n '2,51p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "$CMD" in
-  up|workers|handoff|convert|rename|composer-send|mcp|settings|archive|discard|focus|park|down|down-display)
+  up|workers|handoff|convert|rename|composer-send|send-reply|mcp|settings|archive|discard|focus|park|down|down-display)
     if [ "$locked" != 1 ]; then
       mkdir -p "$VAR"
       exec flock -o -w 900 "$VAR/.lock" "$0" --locked "$CMD" "$@"
@@ -3070,6 +3141,7 @@ case "$CMD" in
   settings) cmd_settings "$@" ;;
   wait-worker) cmd_wait_worker "$@" ;;
   composer-send) cmd_composer_send "$@" ;;
+  send-reply) cmd_send_reply "$@" ;;
   pick-display) cmd_pick_display "$@" ;;
   -h|--help|help) usage ;;
   *) echo "неизвестная команда '$CMD'" >&2; usage >&2; exit 1 ;;
