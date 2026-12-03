@@ -109,6 +109,17 @@ path. `rp99`'s folder had no skill link, so the slash command was not
 there. A target with `status` 1 is refused until that turn ends. The
 return message was recorded here at 15:59 (+07), 2 min 4 s after the
 outbound stamp. [BL-098](docs/backlog/README.md).
+The same day's token estimate is UTF-8 bytes / 4, with no prompt-cache
+subtraction. The profile stores no bill: local bubble `tokenCount`
+values are 0. A fresh call carries the skill description and the
+English `SKILL.md` body, 8 749. One `handoff` is 9 575 (that command
+creates the tab and does the remote-control convert). `rename` from a
+fresh call is 9 091. A five-call cycle that also listed tabs and
+checked the result is 57 144. One `composer-send` is 9 823. Later in
+this long chat the same three-call handoff re-sent about 7.2 million
+input tokens with the history.
+[AUDIT-005](docs/audits/AUDIT-005-2026-12-03.md),
+[BL-099](docs/backlog/README.md).
 A tab name is not an address: on 2026-12-03 the
 name `rp99` belonged to three rows of one folder, one of them live.
 [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
