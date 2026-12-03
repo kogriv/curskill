@@ -18,6 +18,7 @@
 | Один стенд на машину | [hosts.ru.md](skill/hosts.ru.md) | [hosts.md](skill/hosts.md) |
 | Указатель скриптов | [automation/README.ru.md](automation/README.ru.md) | [automation/README.md](automation/README.md) |
 | Разрывы, решения, бэклог, роадмап | [skill/docs](skill/docs/README.md) | те же заметки |
+| Сколько весит сценарий | [AUDIT-005](skill/docs/audits/AUDIT-005-2026-12-03.md) | та же заметка |
 
 Отдельный X11-экран для Cursor Agents Window и Remote Control: свой
 `DISPLAY`, свой профиль, мышь стола владельца не трогает.

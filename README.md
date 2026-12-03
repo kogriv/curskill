@@ -18,6 +18,7 @@ What the skill can do, command by command: [capabilities.md](skill/capabilities.
 | One stand per machine | [hosts.md](skill/hosts.md) | [hosts.ru.md](skill/hosts.ru.md) |
 | Script index | [automation/README.md](automation/README.md) | [automation/README.ru.md](automation/README.ru.md) |
 | Gaps, design, backlog, roadmap | [skill/docs](skill/docs/README.md) | same notes, Russian |
+| How heavy a scenario is | [AUDIT-005](skill/docs/audits/AUDIT-005-2026-12-03.md) | same note, Russian |
 
 A separate X11 display for Cursor Agents Window and Remote Control.
 Its own `DISPLAY`, its own profile. It does not touch the mouse on the

@@ -321,6 +321,14 @@ sqlite: `scripts/glass.sh show bc-…`, `created-since`, `handoff-ok`,
    by its full path. A target with `status` 1 is refused until that
    turn ends. The review
    is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
+   On 2026-12-03 the profile stored no token bill. The estimate is
+   UTF-8 bytes / 4 and does not subtract a prompt cache. A fresh call
+   that already holds this skill text is about 8 700 before the command
+   output. One handoff call was 9 575. A five-call cycle (list, handoff,
+   rename, check) was 57 144. One composer-send was 9 823. The same
+   handoff at the end of a long chat re-sent about 7.2 million input
+   tokens with the history.
+   [AUDIT-005](docs/audits/AUDIT-005-2026-12-03.md).
 10. Check success (below) on the row after `handoff` returns: `handoff-ok`,
     not a screenshot. Final class=environment → stop. Do not rename. Do
     not repeat the same clicks. An environment row while `convert-ok` is

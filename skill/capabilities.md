@@ -89,7 +89,10 @@ walks the anchors and does not press Return. The folder is an absolute
 existing directory. The slash `/remote-control` is not used: on the
 builds this stand measured it starts an Environment session. `agent
 worker start` does not open this tab. Measured 2026-11-26: that command
-exited unauthenticated and created no stand-profile tab.
+exited unauthenticated and created no stand-profile tab. Token estimate
+2026-12-03, UTF-8 bytes / 4, no bill in the profile: one handoff call
+9 575, one fresh rename 9 091, a five-call cycle 57 144.
+[AUDIT-005](docs/audits/AUDIT-005-2026-12-03.md).
 
 ### convert
 
@@ -141,7 +144,8 @@ shot. A Move agent dialog cancels the send. After the attempt the
 previous tab is focused again. `--stay` leaves the window on the target;
 `mcp ready` passes it. The command does not print the reply. On
 2026-12-03 the stamp moved 37 s after the start and the command returned
-at 59 s, after that focus. `agent resume` is not a substitute. The
+at 59 s, after that focus. The same day's token estimate for one such
+call is 9 823. `agent resume` is not a substitute. The
 review is [AUDIT-004](docs/audits/AUDIT-004-2026-12-03.md).
 
 ### send-reply
